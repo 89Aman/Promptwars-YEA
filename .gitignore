@@ -33,3 +33,6 @@ frontend/dist/
 .claude/
 .agents/
 .vscode/
+
+# Local PRD / planning doc
+year_in_review_analyst_prd_implementation_plan.md

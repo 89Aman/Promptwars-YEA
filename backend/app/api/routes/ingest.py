@@ -100,7 +100,7 @@ async def upload_file(
     if len(data) > settings.max_file_bytes:
         max_mb = settings.max_file_bytes // (1024 * 1024)
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"File exceeds the {max_mb} MB per-file limit.",
         )
     if not data:
@@ -112,7 +112,7 @@ async def upload_file(
     current_bytes = await repo.get_workspace_total_size_bytes(workspace.id)
     if current_bytes + len(data) > settings.max_workspace_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=(
                 f"Workspace storage cap of "
                 f"{settings.max_workspace_bytes // (1024 * 1024)} MB exceeded."
