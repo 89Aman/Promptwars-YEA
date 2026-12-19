@@ -358,7 +358,7 @@ def test_rate_limiter_bounds_memory_with_lru_eviction() -> None:
 
 def test_sanitize_s3_filename_strips_unsafe_characters() -> None:
     """_sanitize_s3_filename produces a safe ASCII filename for S3 object keys."""
-    from app.api.routes.ingest import _sanitize_s3_filename
+    from app.api.upload_helpers import safe_object_filename as _sanitize_s3_filename
 
     cleaned = _sanitize_s3_filename("my report (final)!.csv")
     assert " " not in cleaned

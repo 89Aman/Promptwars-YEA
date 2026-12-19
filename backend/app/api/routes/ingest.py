@@ -1,9 +1,7 @@
 """File ingestion (single + bounded bulk), coverage profiling, and privacy triage routes."""
 
 import asyncio
-import contextlib
 import hashlib
-import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -23,6 +21,15 @@ from app.api.deps import (
     get_owned_workspace,
     rate_limit_dependency,
 )
+from app.api.upload_helpers import (
+    ALLOWED_UPLOAD_EXTENSIONS,
+    default_source_type,
+    parse_upload,
+    read_upload_bytes,
+    safe_delete_object,
+    safe_object_filename,
+    safe_upload_filename,
+)
 from app.models.auth import WorkspaceSummary
 from app.models.timeline import (
     CoverageReport,
@@ -32,21 +39,10 @@ from app.models.timeline import (
     SourceType,
     TimelineEvent,
 )
-from app.parsers.base import parse_file_bytes
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["ingest"])
 
 _upload_rate_limit = rate_limit_dependency(max_requests=30, window_seconds=60)
-_ALLOWED_EXTENSIONS: set[str] = {".csv", ".ics", ".md", ".txt", ".json"}
-_READ_CHUNK_BYTES = 64 * 1024
-
-
-def _sanitize_s3_filename(raw_filename: str) -> str:
-    """Restrict S3 key filename segment to safe characters and bounded length."""
-    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", raw_filename)[:120].strip("._")
-    return cleaned or "upload"
-
-
 class UploadFileResponse(BaseModel):
     """Response returned after ingesting and parsing an uploaded artifact."""
 
@@ -122,42 +118,8 @@ class _PreparedUpload:
     error: str | None = None
 
 
-def _default_source_type(file_ext: FileExt) -> SourceType:
-    if file_ext == ".csv":
-        return "expense"
-    if file_ext == ".ics":
-        return "calendar"
-    if file_ext == ".json":
-        return "project_log"
-    return "journal"
-
-
 def _round_ms(elapsed_seconds: float) -> float:
     return round(elapsed_seconds * 1000.0, 2)
-
-
-async def _read_upload_bytes(upload: UploadFile, max_bytes: int) -> bytes | None:
-    """Read upload stream incrementally in 64 KB chunks.
-
-    Returns None if the stream exceeds max_bytes.
-    """
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = await upload.read(_READ_CHUNK_BYTES)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > max_bytes:
-            return None
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
-async def _safe_delete_object(object_store: ObjectStoreDep, key: str) -> None:
-    """Best-effort object rollback cleanup without masking the primary error."""
-    with contextlib.suppress(Exception):
-        await object_store.delete_object(key)
 
 
 @router.post(
@@ -179,9 +141,9 @@ async def upload_file(
     t_start = time.perf_counter()
     workspace = await get_owned_workspace(workspace_id, user, repo)
 
-    raw_filename = Path(file.filename or "upload.txt").name
+    raw_filename = safe_upload_filename(file.filename)
     ext_lower = Path(raw_filename).suffix.lower()
-    if ext_lower not in _ALLOWED_EXTENSIONS:
+    if ext_lower not in ALLOWED_UPLOAD_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -192,7 +154,7 @@ async def upload_file(
     file_ext: FileExt = ext_lower  # type: ignore[assignment]
 
     t_read = time.perf_counter()
-    data = await _read_upload_bytes(file, settings.max_file_bytes)
+    data = await read_upload_bytes(file, settings.max_file_bytes)
     read_ms = _round_ms(time.perf_counter() - t_read)
 
     if data is None:
@@ -217,15 +179,10 @@ async def upload_file(
             ),
         )
 
-    resolved_source_type: SourceType = source_type or _default_source_type(file_ext)
+    resolved_source_type: SourceType = source_type or default_source_type(file_ext)
     t_parse = time.perf_counter()
     try:
-        parsed_events = await asyncio.to_thread(
-            parse_file_bytes,
-            raw_filename,
-            data,
-            source_type_override=source_type,
-        )
+        parsed_events = await parse_upload(raw_filename, data, source_type)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -240,7 +197,7 @@ async def upload_file(
     object_key: str | None = None
     if object_store.enabled:
         t_storage = time.perf_counter()
-        safe_name = _sanitize_s3_filename(raw_filename)
+        safe_name = safe_object_filename(raw_filename)
         key = f"workspaces/{workspace.id}/files/{file_id}/{safe_name}"
         content_type = file.content_type or "application/octet-stream"
         try:
@@ -267,7 +224,7 @@ async def upload_file(
         )
     except Exception:
         if object_key is not None:
-            await _safe_delete_object(object_store, object_key)
+            await safe_delete_object(object_store, object_key)
         raise
     db_ms = _round_ms(time.perf_counter() - t_db)
 
@@ -337,7 +294,7 @@ async def upload_files_batch(
         )
 
     results: list[BatchFileResult] = [
-        BatchFileResult(filename=Path(f.filename or "upload.txt").name, status="error")
+        BatchFileResult(filename=safe_upload_filename(f.filename), status="error")
         for f in files
     ]
     current_bytes = await repo.get_workspace_total_size_bytes(workspace.id)
@@ -347,9 +304,9 @@ async def upload_files_batch(
 
     t_read = time.perf_counter()
     for idx, upload in enumerate(files):
-        raw_filename = Path(upload.filename or "upload.txt").name
+        raw_filename = safe_upload_filename(upload.filename)
         ext_lower = Path(raw_filename).suffix.lower()
-        if ext_lower not in _ALLOWED_EXTENSIONS:
+        if ext_lower not in ALLOWED_UPLOAD_EXTENSIONS:
             results[idx] = BatchFileResult(
                 filename=raw_filename,
                 status="error",
@@ -358,7 +315,7 @@ async def upload_files_batch(
             continue
         file_ext: FileExt = ext_lower  # type: ignore[assignment]
 
-        data = await _read_upload_bytes(upload, settings.max_file_bytes)
+        data = await read_upload_bytes(upload, settings.max_file_bytes)
         if data is None:
             max_mb = settings.max_file_bytes // (1024 * 1024)
             results[idx] = BatchFileResult(
@@ -411,7 +368,7 @@ async def upload_files_batch(
                 index=idx,
                 filename=raw_filename,
                 file_ext=file_ext,
-                source_type=source_type or _default_source_type(file_ext),
+                source_type=source_type or default_source_type(file_ext),
                 content_type=upload.content_type or "application/octet-stream",
                 data=data,
                 content_sha256=content_sha256,
@@ -427,12 +384,7 @@ async def upload_files_batch(
     async def _parse_one(item: _PreparedUpload) -> None:
         async with semaphore:
             try:
-                item.parsed_events = await asyncio.to_thread(
-                    parse_file_bytes,
-                    item.filename,
-                    item.data,
-                    source_type_override=source_type,
-                )
+                item.parsed_events = await parse_upload(item.filename, item.data, source_type)
             except ValueError as exc:
                 item.error = str(exc)
 
@@ -457,7 +409,7 @@ async def upload_files_batch(
         if not object_store.enabled:
             return
         async with semaphore:
-            safe_name = _sanitize_s3_filename(item.filename)
+            safe_name = safe_object_filename(item.filename)
             key = f"workspaces/{workspace.id}/files/{item.file_id}/{safe_name}"
             try:
                 item.object_key = await object_store.upload_bytes(
@@ -498,7 +450,7 @@ async def upload_files_batch(
             )
         except Exception:
             if item.object_key is not None:
-                await _safe_delete_object(object_store, item.object_key)
+                await safe_delete_object(object_store, item.object_key)
             results[item.index] = BatchFileResult(
                 filename=item.filename,
                 status="error",
