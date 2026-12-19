@@ -1,4 +1,4 @@
-"""Authentication routes with HttpOnly cookie sessions."""
+"""Authentication routes with registration, login, Neon Auth exchange, and HttpOnly cookies."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -19,12 +19,20 @@ from app.auth.security import (
     hash_session_token,
     verify_password,
 )
-from app.auth.seed_demo import GUEST_DEMO_EMAIL, clone_guest_sandbox
 from app.models.auth import UserPublic, WorkspaceSummary
+from app.storage.factory import DuplicateEmailError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 _auth_rate_limit = rate_limit_dependency(max_requests=30, window_seconds=60)
+
+
+class RegisterRequest(BaseModel):
+    """Payload to create a new member account and starter workspace."""
+
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=256)
+    display_name: str = Field(min_length=1, max_length=80)
 
 
 class LoginRequest(BaseModel):
@@ -35,11 +43,10 @@ class LoginRequest(BaseModel):
 
 
 class AuthSessionResponse(BaseModel):
-    """User and accessible workspace list returned on login and session check."""
+    """User and accessible workspace list returned on auth and session checks."""
 
     user: UserPublic
     workspaces: list[WorkspaceSummary]
-    demo_mode: bool = False
 
 
 class LogoutResponse(BaseModel):
@@ -51,7 +58,6 @@ class LogoutResponse(BaseModel):
 class AuthProvidersResponse(BaseModel):
     """Public auth provider capabilities (contains no secrets)."""
 
-    demo_mode: bool = False
     neon_auth_enabled: bool = False
     neon_auth_base_url: str = ""
 
@@ -77,6 +83,84 @@ def _set_session_cookie(
         max_age=max_age_seconds,
         path="/",
     )
+
+
+async def _issue_session(
+    response: Response,
+    repo: RepoDep,
+    settings: SettingsDep,
+    user_id: str,
+) -> None:
+    raw_token = generate_session_token()
+    token_hash = hash_session_token(raw_token)
+    expires_at = (datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)).isoformat()
+    await repo.create_session(
+        user_id=user_id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+    )
+    _set_session_cookie(
+        response,
+        raw_token,
+        max_age_seconds=settings.session_ttl_hours * 3600,
+        cookie_secure=settings.cookie_secure,
+    )
+
+
+@router.post(
+    "/register",
+    response_model=AuthSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_auth_rate_limit)],
+)
+async def register(
+    payload: RegisterRequest,
+    response: Response,
+    repo: RepoDep,
+    settings: SettingsDep,
+) -> AuthSessionResponse:
+    """Register a new user account, create an empty workspace, and start a session."""
+    email = payload.email.strip().lower()
+    display_name = payload.display_name.strip()
+    if "@" not in email or not display_name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A valid email address and display name are required.",
+        )
+
+    raw_token = generate_session_token()
+    token_hash = hash_session_token(raw_token)
+    expires_at = (datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)).isoformat()
+    try:
+        user_public, workspace = await repo.register_user_with_workspace_and_session(
+            email=email,
+            display_name=display_name,
+            password_hash=hash_password(payload.password),
+            workspace_name="My 2026 Review",
+            workspace_type="personal",
+            year=2026,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        )
+    except DuplicateEmailError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with that email already exists.",
+        ) from exc
+
+    _set_session_cookie(
+        response,
+        raw_token,
+        max_age_seconds=settings.session_ttl_hours * 3600,
+        cookie_secure=settings.cookie_secure,
+    )
+    await repo.log_audit(
+        user_id=user_public.id,
+        workspace_id=workspace.id,
+        event_type="register",
+        metadata={"email": user_public.email},
+    )
+    return AuthSessionResponse(user=user_public, workspaces=[workspace])
 
 
 @router.post(
@@ -105,93 +189,16 @@ async def login(
             detail="Invalid email or password.",
         )
 
-    raw_token = generate_session_token()
-    token_hash = hash_session_token(raw_token)
-    expires_at = (datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)).isoformat()
-    await repo.create_session(
-        user_id=user_public.id,
-        token_hash=token_hash,
-        expires_at=expires_at,
-    )
+    await _issue_session(response, repo, settings, user_public.id)
     await repo.log_audit(
         user_id=user_public.id,
         workspace_id=None,
-        event_type="login_demo" if user_public.is_demo_account else "login",
+        event_type="login",
         metadata={"email": user_public.email},
     )
 
     workspaces = await repo.list_workspaces_for_user(user_public.id)
-    _set_session_cookie(
-        response,
-        raw_token,
-        max_age_seconds=settings.session_ttl_hours * 3600,
-        cookie_secure=settings.cookie_secure,
-    )
-    return AuthSessionResponse(
-        user=user_public,
-        workspaces=workspaces,
-        demo_mode=settings.auth_demo_mode,
-    )
-
-
-@router.post(
-    "/demo-guest",
-    response_model=AuthSessionResponse,
-    dependencies=[Depends(_auth_rate_limit)],
-)
-async def demo_guest_login(
-    response: Response,
-    repo: RepoDep,
-    settings: SettingsDep,
-) -> AuthSessionResponse:
-    """Start an ephemeral read-only guest session with an isolated sandbox workspace."""
-    if not settings.auth_demo_mode:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Demo guest access is disabled.",
-        )
-
-    guest_record = await repo.get_user_by_email(GUEST_DEMO_EMAIL)
-    if guest_record is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Demo guest account is not initialized.",
-        )
-
-    sandbox = await clone_guest_sandbox(repo, settings, guest_record.id)
-    raw_token = generate_session_token()
-    token_hash = hash_session_token(raw_token)
-    expires_at = (datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)).isoformat()
-    await repo.create_session(
-        user_id=guest_record.id,
-        token_hash=token_hash,
-        expires_at=expires_at,
-    )
-    await repo.log_audit(
-        user_id=guest_record.id,
-        workspace_id=sandbox.id,
-        event_type="login_demo_guest",
-        metadata={"sandbox_workspace_id": sandbox.id},
-    )
-
-    guest_public = UserPublic(
-        id=guest_record.id,
-        email=guest_record.email,
-        display_name=guest_record.display_name,
-        role=guest_record.role,
-        is_demo_account=guest_record.is_demo_account,
-    )
-    _set_session_cookie(
-        response,
-        raw_token,
-        max_age_seconds=settings.session_ttl_hours * 3600,
-        cookie_secure=settings.cookie_secure,
-    )
-    return AuthSessionResponse(
-        user=guest_public,
-        workspaces=[sandbox],
-        demo_mode=settings.auth_demo_mode,
-    )
+    return AuthSessionResponse(user=user_public, workspaces=workspaces)
 
 
 @router.post("/logout", response_model=LogoutResponse)
@@ -212,7 +219,6 @@ async def logout(
 async def get_auth_providers(settings: SettingsDep) -> AuthProvidersResponse:
     """Return enabled authentication providers without exposing any secrets."""
     return AuthProvidersResponse(
-        demo_mode=settings.auth_demo_mode,
         neon_auth_enabled=settings.neon_auth_enabled,
         neon_auth_base_url=settings.neon_auth_base_url if settings.neon_auth_enabled else "",
     )
@@ -250,6 +256,11 @@ async def exchange_neon_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Neon Auth token is missing a valid email claim.",
         )
+    if claims.get("email_verified") is not True:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email must be verified with Neon Auth before signing in.",
+        )
     email = email_raw.strip().lower()
     display_name = str(claims.get("name") or email.split("@", 1)[0]).strip()[:120]
 
@@ -263,14 +274,7 @@ async def exchange_neon_token(
             is_demo_account=False,
         )
 
-    raw_token = generate_session_token()
-    token_hash = hash_session_token(raw_token)
-    expires_at = (datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)).isoformat()
-    await repo.create_session(
-        user_id=user_public.id,
-        token_hash=token_hash,
-        expires_at=expires_at,
-    )
+    await _issue_session(response, repo, settings, user_public.id)
     await repo.log_audit(
         user_id=user_public.id,
         workspace_id=None,
@@ -278,29 +282,14 @@ async def exchange_neon_token(
         metadata={"provider": "neon_auth"},
     )
     workspaces = await repo.list_workspaces_for_user(user_public.id)
-    _set_session_cookie(
-        response,
-        raw_token,
-        max_age_seconds=settings.session_ttl_hours * 3600,
-        cookie_secure=settings.cookie_secure,
-    )
-    return AuthSessionResponse(
-        user=user_public,
-        workspaces=workspaces,
-        demo_mode=settings.auth_demo_mode,
-    )
+    return AuthSessionResponse(user=user_public, workspaces=workspaces)
 
 
 @router.get("/me", response_model=AuthSessionResponse)
 async def get_me(
     user: CurrentUserDep,
     repo: RepoDep,
-    settings: SettingsDep,
 ) -> AuthSessionResponse:
-    """Return the authenticated user, their accessible workspaces, and demo_mode flag."""
+    """Return the authenticated user and their accessible workspaces."""
     workspaces = await repo.list_workspaces_for_user(user.id)
-    return AuthSessionResponse(
-        user=user,
-        workspaces=workspaces,
-        demo_mode=settings.auth_demo_mode,
-    )
+    return AuthSessionResponse(user=user, workspaces=workspaces)

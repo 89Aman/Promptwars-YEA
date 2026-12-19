@@ -1,5 +1,7 @@
 """Shared FastAPI dependencies for auth, ownership checks, and rate limiting."""
 
+import contextlib
+import ipaddress
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -80,13 +82,27 @@ def rate_limit_dependency(
     def _enforce(request: Request) -> None:
         if getattr(request.app.state, "disable_rate_limit", False):
             return
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            client_ip = forwarded.split(",", 1)[0].strip()
-        elif request.client is not None:
-            client_ip = request.client.host
+        peer_ip = request.client.host if request.client is not None else "unknown"
+        client_ip = peer_ip
+        settings: Settings = request.app.state.settings
+        trusted_proxies = settings.trusted_proxies_set
+        if "*" in trusted_proxies or peer_ip in trusted_proxies:
+            trusted = True
         else:
-            client_ip = "unknown"
+            try:
+                peer = ipaddress.ip_address(peer_ip)
+                trusted = any(
+                    entry != "*" and peer in ipaddress.ip_network(entry, strict=False)
+                    for entry in trusted_proxies
+                )
+            except ValueError:
+                trusted = False
+        forwarded = request.headers.get("x-forwarded-for")
+        if trusted and forwarded:
+            # Use the first address only when the direct peer is a configured proxy.
+            candidate = forwarded.split(",", 1)[0].strip()
+            with contextlib.suppress(ValueError):
+                client_ip = str(ipaddress.ip_address(candidate))
         limiter.check(client_ip)
 
     return _enforce

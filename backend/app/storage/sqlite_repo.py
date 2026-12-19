@@ -101,6 +101,10 @@ def _row_to_event(row: aiosqlite.Row) -> TimelineEvent:
     )
 
 
+class DuplicateEmailError(Exception):
+    """Raised when registering or creating a user with an email that already exists."""
+
+
 class SQLiteRepository:
     """Async repository over SQLite enforcing foreign keys on every connection."""
 
@@ -147,6 +151,85 @@ class SQLiteRepository:
     # ------------------------------------------------------------------
     # Users
     # ------------------------------------------------------------------
+
+    async def register_user_with_workspace_and_session(
+        self,
+        *,
+        email: str,
+        display_name: str,
+        password_hash: str,
+        workspace_name: str,
+        workspace_type: Literal["personal", "team"],
+        year: int,
+        token_hash: str,
+        expires_at: str,
+    ) -> tuple[UserPublic, WorkspaceSummary]:
+        """Atomically create a member user, starter workspace, and session."""
+        uid = str(uuid.uuid4())
+        wid = str(uuid.uuid4())
+        sid = str(uuid.uuid4())
+        normalized_email = email.strip().lower()
+        clean_name = display_name.strip()
+        clean_ws_name = workspace_name.strip()
+        now = _utc_now_str()
+        normalized_expiry = _normalize_timestamp(expires_at)
+
+        async with self._connect() as conn:
+            try:
+                await conn.execute(
+                    """
+                    INSERT INTO users (
+                        id, email, display_name, role, password_hash, is_demo_account, created_at
+                    )
+                    VALUES (?, ?, ?, 'member', ?, 0, ?)
+                    """,
+                    (uid, normalized_email, clean_name, password_hash, now),
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO workspaces (
+                        id, owner_user_id, name, workspace_type, year, is_demo,
+                        private_keywords, dataset_hash, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, 0, '[]', NULL, ?, ?)
+                    """,
+                    (wid, uid, clean_ws_name, workspace_type, year, now, now),
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (sid, uid, token_hash, normalized_expiry, now),
+                )
+                await conn.commit()
+            except aiosqlite.IntegrityError as exc:
+                await conn.rollback()
+                if "users.email" in str(exc) or "UNIQUE constraint failed" in str(exc):
+                    raise DuplicateEmailError("An account with that email already exists.") from exc
+                raise
+
+        user = UserPublic(
+            id=uid,
+            email=normalized_email,
+            display_name=clean_name,
+            role="member",
+            is_demo_account=False,
+        )
+        workspace = WorkspaceSummary(
+            id=wid,
+            owner_user_id=uid,
+            name=clean_ws_name,
+            workspace_type=workspace_type,
+            year=year,
+            is_demo=False,
+            private_keywords=[],
+            dataset_hash=None,
+            event_count=0,
+            created_at=now,
+            updated_at=now,
+        )
+        return user, workspace
 
     async def create_user(
         self,
@@ -575,6 +658,40 @@ class SQLiteRepository:
             uploaded_at=now,
         )
         return source_file, persisted_events
+
+    async def find_file_by_hash(
+        self,
+        workspace_id: str,
+        content_sha256: str,
+    ) -> SourceFile | None:
+        async with self._connect() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT * FROM source_files
+                WHERE workspace_id = ? AND content_sha256 = ?
+                ORDER BY uploaded_at ASC, id ASC
+                LIMIT 1
+                """,
+                (workspace_id, content_sha256),
+            )
+            row = await cursor.fetchone()
+        return _row_to_source_file(row) if row is not None else None
+
+    async def delete_source_file(self, workspace_id: str, file_id: str) -> bool:
+        now = _utc_now_str()
+        async with self._connect() as conn:
+            cursor = await conn.execute(
+                "DELETE FROM source_files WHERE workspace_id = ? AND id = ?",
+                (workspace_id, file_id),
+            )
+            deleted = cursor.rowcount > 0
+            if deleted:
+                await conn.execute(
+                    "UPDATE workspaces SET updated_at = ? WHERE id = ?",
+                    (now, workspace_id),
+                )
+            await conn.commit()
+        return deleted
 
     async def list_files(self, workspace_id: str) -> list[SourceFile]:
         async with self._connect() as conn:

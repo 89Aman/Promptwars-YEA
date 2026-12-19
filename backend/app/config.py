@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -37,6 +38,8 @@ class Settings(BaseSettings):
 
     neon_auth_base_url: str = ""
     neon_auth_jwks_url: str = ""
+    neon_auth_audience: str = ""
+    neon_auth_allowed_algs: str = "EdDSA,RS256,ES256"
 
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
@@ -44,20 +47,67 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-2"
     neon_s3_bucket: str = "uploads"
 
+    environment: Literal["development", "test", "production"] = "development"
+    trusted_proxies: str = ""
+    trusted_proxy_ips: str = ""
     session_secret: str = "replace-with-32-byte-random-secret"
-    auth_demo_mode: bool = True
-    demo_access_code: str = "REVIEW-2026-DEMO"
     cors_origins: str = "http://localhost:5173"
 
     cookie_secure: bool = False
     max_file_bytes: int = 5 * 1024 * 1024
     max_workspace_bytes: int = 20 * 1024 * 1024
+    max_batch_files: int = 20
+    upload_concurrency_limit: int = 4
     session_ttl_hours: int = 24
 
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse comma-separated CORS origins into a clean list."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def trusted_proxy_ips_list(self) -> list[str]:
+        """Parse explicitly trusted proxy IP addresses or CIDR ranges."""
+        combined = ",".join(part for part in (self.trusted_proxies, self.trusted_proxy_ips) if part)
+        return [ip.strip() for ip in combined.split(",") if ip.strip()]
+
+    @property
+    def trusted_proxies_set(self) -> set[str]:
+        """Parse comma-separated trusted proxy IPs (or '*') into a set."""
+        return set(self.trusted_proxy_ips_list)
+
+    @property
+    def neon_auth_allowed_algs_list(self) -> list[str]:
+        """Parse comma-separated allowed JWT signing algorithms for Neon Auth."""
+        return [alg.strip() for alg in self.neon_auth_allowed_algs.split(",") if alg.strip()]
+
+    def validate_production_readiness(self) -> None:
+        """Fail fast at startup if required production security controls are missing."""
+        if self.environment != "production":
+            return
+
+        problems: list[str] = []
+        default_secret = "replace-with-32-byte-random-secret"
+        if (
+            not self.session_secret
+            or self.session_secret == default_secret
+            or len(self.session_secret) < 32
+        ):
+            problems.append(
+                "SESSION_SECRET must be a non-default secret of at least 32 characters."
+            )
+        if not self.cookie_secure:
+            problems.append("COOKIE_SECURE must be true in production.")
+        origins = self.cors_origins_list
+        if not origins or any(origin == "*" for origin in origins):
+            problems.append("CORS_ORIGINS must list explicit origin(s) and must not contain '*'.")
+        if not self.is_postgres:
+            problems.append("DATABASE_URL must target PostgreSQL in production.")
+
+        if problems:
+            raise RuntimeError(
+                "Production configuration validation failed: " + " ".join(problems)
+            )
 
     @property
     def is_postgres(self) -> bool:

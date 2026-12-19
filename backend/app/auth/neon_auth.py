@@ -14,6 +14,7 @@ from jwt.algorithms import get_default_algorithms
 from app.config import Settings
 
 _JWKS_CACHE_TTL_SECONDS = 300.0
+_DISALLOWED_ALGS = frozenset({"none", "hs256", "hs384", "hs512"})
 _jwks_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
@@ -44,14 +45,15 @@ async def fetch_jwks(jwks_url: str, *, force_refresh: bool = False) -> dict[str,
     return payload
 
 
-def _select_jwk(jwks: dict[str, Any], kid: str | None) -> dict[str, Any]:
+def _select_jwk(jwks: dict[str, Any], kid: str | None) -> dict[str, Any] | None:
     keys = jwks.get("keys", [])
     if not isinstance(keys, list) or not keys:
         raise ValueError("Neon Auth JWKS contains no keys.")
-    if kid:
+    if kid is not None:
         for key in keys:
             if isinstance(key, dict) and key.get("kid") == kid:
                 return key
+        return None
     first = keys[0]
     if not isinstance(first, dict):
         raise ValueError("Invalid JWK entry in Neon Auth JWKS.")
@@ -64,21 +66,43 @@ async def verify_neon_jwt(token: str, settings: Settings) -> dict[str, Any]:
         raise ValueError("Neon Auth is not configured.")
 
     header = jwt.get_unverified_header(token)
-    alg = str(header.get("alg", "EdDSA"))
-    kid = str(header["kid"]) if header.get("kid") is not None else None
+    raw_alg = header.get("alg")
+    if not isinstance(raw_alg, str) or not raw_alg.strip():
+        raise ValueError("JWT header is missing a valid signing algorithm.")
+    alg = raw_alg.strip()
+    if alg.lower() in _DISALLOWED_ALGS:
+        raise ValueError(f"Disallowed JWT signing algorithm: {alg}")
 
+    allowed_algs = settings.neon_auth_allowed_algs_list
+    if alg not in allowed_algs:
+        raise ValueError(f"JWT signing algorithm not in allowlist: {alg}")
+
+    kid = str(header["kid"]) if header.get("kid") is not None else None
     jwks = await fetch_jwks(settings.neon_auth_jwks_url)
     jwk = _select_jwk(jwks, kid)
+    if jwk is None and kid is not None:
+        # Refresh once to handle Neon Auth key rotation cleanly.
+        jwks = await fetch_jwks(settings.neon_auth_jwks_url, force_refresh=True)
+        jwk = _select_jwk(jwks, kid)
+    if jwk is None:
+        raise ValueError(f"No matching JWK for kid: {kid}")
+
+    jwk_alg = jwk.get("alg")
+    if jwk_alg is not None and str(jwk_alg).strip() != alg:
+        raise ValueError("JWK alg does not match JWT header alg.")
+
     algorithms = get_default_algorithms()
     if alg not in algorithms:
         raise ValueError(f"Unsupported JWT signing algorithm: {alg}")
 
     public_key = algorithms[alg].from_jwk(json.dumps(jwk))
     issuer = derive_issuer(settings.neon_auth_base_url)
+    audience = settings.neon_auth_audience.strip() or issuer
 
     decode_kwargs: dict[str, Any] = {
-        "algorithms": [alg],
-        "options": {"verify_aud": False},
+        "algorithms": allowed_algs,
+        "options": {"verify_aud": True},
+        "audience": audience,
     }
     if issuer:
         decode_kwargs["issuer"] = issuer

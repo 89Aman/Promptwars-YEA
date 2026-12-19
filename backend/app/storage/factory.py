@@ -2,9 +2,11 @@
 
 from app.config import Settings
 from app.storage.postgres_repo import PostgresRepository
-from app.storage.sqlite_repo import SQLiteRepository
+from app.storage.sqlite_repo import DuplicateEmailError, SQLiteRepository
 
 AnyRepository = SQLiteRepository | PostgresRepository
+
+__all__ = ["AnyRepository", "DuplicateEmailError", "create_repository"]
 
 
 def create_repository(settings: Settings) -> AnyRepository:
