@@ -8,14 +8,12 @@ import {
   Lock,
   LogOut,
   MessageSquareText,
-  RotateCcw,
-  ShieldCheck,
   Sparkles,
   UserCheck,
 } from "lucide-react";
 import { api, ApiError } from "./api/client";
 import type {
-  DemoPreset,
+  BatchUploadResponse,
   OverrideAction,
   QAMessage,
   ShareableStory,
@@ -48,14 +46,15 @@ const STAGES: Array<{ id: StageId; label: string; shortLabel: string; icon: type
 
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
-  const [demoMode, setDemoMode] = useState(true);
   const [user, setUser] = useState<UserPublic | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [wsState, setWsState] = useState<WorkspaceState | null>(null);
   const [stage, setStage] = useState<StageId>("coverage");
+  const [qaPlanTab, setQaPlanTab] = useState<"qa" | "plan">("qa");
 
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -67,8 +66,6 @@ export default function App() {
   // Evidence Drawer state + focus restoration
   const [drawerShortId, setDrawerShortId] = useState<string | null>(null);
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
-
-  const isGuest = user?.role === "guest";
 
   const showToast = useCallback((kind: "ok" | "error", text: string) => {
     setBanner({ kind, text });
@@ -104,7 +101,6 @@ export default function App() {
         const res = await api.me();
         if (!active) return;
         setUser(res.user);
-        setDemoMode(res.demo_mode);
         setWorkspaces(res.workspaces);
         if (res.workspaces.length > 0) {
           await loadWorkspaceState(res.workspaces[0].id);
@@ -113,7 +109,7 @@ export default function App() {
         if (!active) return;
         // 401 simply means unauthenticated
         if (!(err instanceof ApiError && err.status === 401)) {
-          setDemoMode(true);
+          // leave unauthenticated
         }
       } finally {
         if (active) setAuthLoading(false);
@@ -164,12 +160,11 @@ export default function App() {
     try {
       const res = await api.login(email, password);
       setUser(res.user);
-      if (typeof res.demo_mode === "boolean") setDemoMode(res.demo_mode);
       setWorkspaces(res.workspaces);
       if (res.workspaces.length > 0) {
         await loadWorkspaceState(res.workspaces[0].id);
       }
-      setStage("coverage");
+      setStage("ingest");
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Unable to sign in.");
     } finally {
@@ -177,19 +172,20 @@ export default function App() {
     }
   };
 
-  const handleDemoGuest = async () => {
+  const handleRegister = async (email: string, password: string, displayName: string) => {
     setBusy(true);
     setAuthError(null);
     try {
-      const res = await api.demoGuest();
+      const res = await api.register(email, password, displayName);
       setUser(res.user);
       setWorkspaces(res.workspaces);
       if (res.workspaces.length > 0) {
         await loadWorkspaceState(res.workspaces[0].id);
       }
-      setStage("coverage");
+      setStage("ingest");
+      showToast("ok", "Account created. Upload your files to begin your review.");
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Unable to start guest session.");
+      setAuthError(err instanceof Error ? err.message : "Unable to create account.");
     } finally {
       setBusy(false);
     }
@@ -239,34 +235,50 @@ export default function App() {
     }
   };
 
-  const handleResetDemo = async (preset: DemoPreset) => {
-    setBusy(true);
-    try {
-      const res = await api.resetDemo(preset);
-      await loadWorkspaceState(res.workspace.id);
-      showToast("ok", `Reset demo workspace "${res.workspace.name}" to seeded state.`);
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Demo reset failed.");
-    } finally {
-      setBusy(false);
+  const handleUploadBatch = async (
+    files: File[],
+    sourceType?: SourceType,
+  ): Promise<BatchUploadResponse> => {
+    if (!wsState) {
+      throw new Error("No active workspace selected.");
     }
-  };
+    const res = await api.uploadFilesBatch(wsState.workspace.id, files, sourceType);
 
-  const handleUploadFile = async (file: File, sourceType?: SourceType) => {
-    if (!wsState) return;
-    setBusy(true);
-    try {
-      const res = await api.uploadFile(wsState.workspace.id, file, sourceType);
-      await loadWorkspaceState(wsState.workspace.id);
-      showToast(
-        "ok",
-        `Uploaded ${res.file.filename} (${res.events.length} parsed event${res.events.length === 1 ? "" : "s"}).`,
+    setWsState((prev) => {
+      if (!prev) return prev;
+      const existingFileIds = new Set(prev.files.map((f) => f.id));
+      const newFiles = res.files.filter((f) => !existingFileIds.has(f.id));
+      const existingEventIds = new Set(prev.events.map((ev) => ev.id));
+      const newEvents = res.events.filter((ev) => !existingEventIds.has(ev.id));
+      return {
+        ...prev,
+        workspace: res.workspace ?? prev.workspace,
+        files: [...prev.files, ...newFiles],
+        events: [...prev.events, ...newEvents],
+        coverage: res.coverage,
+      };
+    });
+
+    if (res.workspace) {
+      const updatedWs = res.workspace;
+      setWorkspaces((prev) =>
+        prev.map((w) => (w.id === updatedWs.id ? updatedWs : w)),
       );
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "File upload failed.");
-    } finally {
-      setBusy(false);
     }
+
+    const okCount = res.results.filter((r) => r.status === "ok").length;
+    const dupCount = res.results.filter((r) => r.status === "duplicate").length;
+    const errCount = res.results.filter((r) => r.status === "error").length;
+
+    const summaryParts: string[] = [];
+    if (okCount > 0) summaryParts.push(`${okCount} uploaded`);
+    if (dupCount > 0) summaryParts.push(`${dupCount} duplicate`);
+    if (errCount > 0) summaryParts.push(`${errCount} failed`);
+    if (summaryParts.length > 0) {
+      showToast(errCount > 0 && okCount === 0 ? "error" : "ok", `Batch complete: ${summaryParts.join(", ")}.`);
+    }
+
+    return res;
   };
 
   const handleToggleFilePrivacy = async (fileId: string, isPrivate: boolean) => {
@@ -323,6 +335,7 @@ export default function App() {
   const handleSynthesize = async (force: boolean) => {
     if (!wsState) return;
     setBusy(true);
+    setBusyLabel("Synthesizing insights with live Gemini 3.5 — usually 25–40s.");
     try {
       const res = await api.synthesize(wsState.workspace.id, force);
       setWsState((prev) => (prev ? { ...prev, insights: res.insights } : prev));
@@ -339,6 +352,7 @@ export default function App() {
       showToast("error", err instanceof Error ? err.message : "Synthesis failed.");
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -349,6 +363,11 @@ export default function App() {
   ) => {
     if (!wsState) return;
     setBusy(true);
+    setBusyLabel(
+      action === "reshape"
+        ? "Reshaping insight with live Gemini 3.5 — usually 20–35s."
+        : "Updating insight...",
+    );
     try {
       const res = await api.challengeInsight(wsState.workspace.id, insightId, action, userFeedback);
       setWsState((prev) => {
@@ -373,6 +392,7 @@ export default function App() {
       showToast("error", err instanceof Error ? err.message : "Unable to update insight.");
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -389,6 +409,7 @@ export default function App() {
   const handleGeneratePlan = async (targetYear: number) => {
     if (!wsState) return;
     setBusy(true);
+    setBusyLabel("Drafting year-ahead plan with live Gemini 3.5 — usually 25–40s.");
     try {
       const created = await api.saveOrGeneratePlan(wsState.workspace.id, {
         target_year: targetYear,
@@ -399,6 +420,7 @@ export default function App() {
       showToast("error", err instanceof Error ? err.message : "Failed to generate plan.");
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -422,6 +444,7 @@ export default function App() {
   const handleGenerateStory = async (tone: StoryTone): Promise<ShareableStory | null> => {
     if (!wsState) return null;
     setBusy(true);
+    setBusyLabel("Applying privacy gate & writing story with live Gemini 3.5 — usually 25–40s.");
     try {
       const created = await api.generateStory(wsState.workspace.id, tone);
       setWsState((prev) =>
@@ -434,6 +457,7 @@ export default function App() {
       return null;
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -448,19 +472,16 @@ export default function App() {
   if (!user) {
     return (
       <LoginScreen
-        demoMode={demoMode}
         busy={busy}
         error={authError}
         onLogin={handleLogin}
-        onDemoGuest={handleDemoGuest}
+        onRegister={handleRegister}
       />
     );
   }
 
   const privateCount = wsState?.coverage.rollups.private_events ?? 0;
   const keywordCount = wsState?.workspace.private_keywords.length ?? 0;
-  const defaultResetPreset: DemoPreset =
-    wsState?.workspace.workspace_type === "team" ? "team_2026" : "personal_2026";
 
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col">
@@ -469,8 +490,8 @@ export default function App() {
       </a>
 
       {/* Workspace Header */}
-      <header className="sticky top-0 z-30 border-b border-rule bg-surface/95 backdrop-blur-sm">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 border-b border-rule bg-paper/85 backdrop-blur-md">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pine text-white font-display text-lg font-semibold"
@@ -505,21 +526,9 @@ export default function App() {
               </button>
             )}
 
-            {!isGuest && wsState && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleResetDemo(defaultResetPreset)}
-                className="inline-flex items-center gap-1 rounded-lg border border-rule-strong bg-paper px-2.5 py-1.5 text-xs font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Reset demo</span>
-              </button>
-            )}
-
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rule bg-sand px-2.5 py-1 text-xs font-medium text-slate capitalize">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rule bg-sand px-2.5 py-1 text-xs font-medium text-slate">
               <UserCheck className="h-3.5 w-3.5 text-pine" aria-hidden="true" />
-              <span>{user.role}</span>
+              <span>{user.display_name}</span>
             </span>
 
             <button
@@ -537,9 +546,9 @@ export default function App() {
         {/* 5-Stage Navigation */}
         <nav
           aria-label="Workflow stages"
-          className="border-t border-rule/80 bg-paper/70"
+          className="border-t border-rule/60"
         >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 overflow-x-auto">
+          <div className="mx-auto max-w-5xl px-4 sm:px-6 overflow-x-auto">
             <ul className="flex items-center gap-1 py-1.5">
               {STAGES.map((item, idx) => {
                 const Icon = item.icon;
@@ -550,21 +559,21 @@ export default function App() {
                       type="button"
                       onClick={() => setStage(item.id)}
                       aria-current={active ? "page" : undefined}
-                      className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-colors ${
+                      className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition-[background-color,color] duration-150 ${
                         active
-                          ? "bg-pine text-white"
-                          : "text-slate hover:bg-sand hover:text-ink"
+                          ? "bg-pine-soft text-pine"
+                          : "text-slate hover:bg-sand/80 hover:text-ink"
                       }`}
                     >
                       <span
                         className={`font-mono text-[11px] tabular ${
-                          active ? "text-white/80" : "text-muted"
+                          active ? "text-pine/80" : "text-muted"
                         }`}
                         aria-hidden="true"
                       >
-                        {idx + 1}.
+                        {idx + 1}
                       </span>
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="hidden md:inline">{item.label}</span>
                       <span className="md:hidden">{item.shortLabel}</span>
                     </button>
@@ -577,7 +586,18 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main id="main-content" className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-8">
+      <main id="main-content" className="flex-1 mx-auto w-full max-w-5xl px-4 sm:px-6 py-10">
+        {/* Non-blocking live Gemini 3.5 progress notice */}
+        {busyLabel && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-6 flex items-center gap-2.5 border-b border-pine-border pb-3 text-xs font-medium text-pine"
+          >
+            <span className="h-2 w-2 rounded-full bg-pine pulse-calm shrink-0" aria-hidden="true" />
+            <span>{busyLabel}</span>
+          </div>
+        )}
         {/* Global Status Banner */}
         {banner && (
           <div
@@ -613,44 +633,40 @@ export default function App() {
               No active workspace found
             </h1>
             <p className="text-sm text-slate max-w-md mx-auto">
-              Initialize a seeded demo workspace to inspect multi-format parsing, thin-evidence
-              detection, and the privacy gate.
+              Create a personal or team workspace to upload your yearly files and run grounded
+              synthesis.
             </p>
-            {!isGuest && (
-              <div className="flex flex-wrap justify-center gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleResetDemo("personal_2026")}
-                  className="rounded-lg bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-hover"
-                >
-                  Load personal_2026 demo
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleResetDemo("team_2026")}
-                  className="rounded-lg border border-rule-strong bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-pine"
-                >
-                  Load team_2026 demo
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleCreateWorkspace("My 2026 Review", "personal", 2026)}
+                className="rounded-lg bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-hover disabled:opacity-50"
+              >
+                Create personal workspace
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleCreateWorkspace("Team 2026 Retro", "team", 2026)}
+                className="rounded-lg border border-rule-strong bg-paper px-4 py-2 text-sm font-semibold text-ink hover:border-pine disabled:opacity-50"
+              >
+                Create team workspace
+              </button>
+            </div>
           </div>
         ) : (
-          <>
+          <div key={stage} className="stage-enter">
             {stage === "ingest" && (
               <IngestPanel
                 workspace={wsState.workspace}
                 workspaces={workspaces}
                 files={wsState.files}
                 events={wsState.events}
-                isGuest={isGuest}
                 busy={busy}
                 onSelectWorkspace={handleSelectWorkspace}
                 onCreateWorkspace={handleCreateWorkspace}
-                onResetDemo={handleResetDemo}
-                onUploadFile={handleUploadFile}
+                onUploadBatch={handleUploadBatch}
                 onToggleFilePrivacy={handleToggleFilePrivacy}
                 onToggleEventPrivacy={handleToggleEventPrivacy}
                 onSaveKeywords={handleSaveKeywords}
@@ -673,7 +689,6 @@ export default function App() {
                 coverageSummary={coverageSummary}
                 verificationWarnings={verificationWarnings}
                 lastCached={lastCached}
-                isGuest={isGuest}
                 busy={busy}
                 onSynthesize={handleSynthesize}
                 onInspectEvent={handleInspectEvent}
@@ -683,48 +698,78 @@ export default function App() {
             )}
 
             {stage === "qa_plan" && (
-              <div className="space-y-8">
+              <div className="space-y-6">
                 <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
-                  <div className="space-y-1.5">
-                    <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-tight text-ink">
+                  <div className="space-y-1">
+                    <h1 className="font-display text-3xl font-medium tracking-tight text-ink">
                       Q&amp;A &amp; {wsState.workspace.year + 1} plan
                     </h1>
-                    <p className="text-sm text-slate max-w-prose">
-                      Interrogate specific months or claims via streaming Q&amp;A, then convert
-                      confirmed insights into an editable year-ahead roadmap.
+                    <p className="text-sm text-slate">
+                      Ask grounded questions or edit next year&apos;s roadmap.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setStage("story")}
-                    className="rounded-lg bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-hover"
-                  >
-                    Open Story Studio
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <div
+                      role="tablist"
+                      aria-label="Q&A and Plan view"
+                      className="inline-flex rounded-lg bg-sand p-1"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={qaPlanTab === "qa"}
+                        onClick={() => setQaPlanTab("qa")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-[background-color,color] duration-150 ${
+                          qaPlanTab === "qa"
+                            ? "bg-surface text-ink shadow-xs"
+                            : "text-slate hover:text-ink"
+                        }`}
+                      >
+                        Ask Q&amp;A
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={qaPlanTab === "plan"}
+                        onClick={() => setQaPlanTab("plan")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-[background-color,color] duration-150 ${
+                          qaPlanTab === "plan"
+                            ? "bg-surface text-ink shadow-xs"
+                            : "text-slate hover:text-ink"
+                        }`}
+                      >
+                        {wsState.workspace.year + 1} Plan
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStage("story")}
+                      className="rounded-lg bg-pine px-4 py-2 text-xs font-semibold text-white hover:bg-pine-hover"
+                    >
+                      Story Studio
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
-                  <div className="xl:col-span-6">
+                <div className="mx-auto max-w-3xl">
+                  {qaPlanTab === "qa" ? (
                     <QAChat
                       workspaceId={wsState.workspace.id}
-                      workspaceType={wsState.workspace.workspace_type}
                       messages={wsState.qa_messages}
                       eventsByShortId={eventsByShortId}
                       onMessageCommitted={handleMessageCommitted}
                       onInspectEvent={handleInspectEvent}
                     />
-                  </div>
-                  <div className="xl:col-span-6">
+                  ) : (
                     <PlanBuilder
                       plan={wsState.plan}
                       targetYearDefault={wsState.workspace.year + 1}
                       insights={wsState.insights}
-                      isGuest={isGuest}
                       busy={busy}
                       onGeneratePlan={handleGeneratePlan}
                       onSavePlan={handleSavePlan}
                     />
-                  </div>
+                  )}
                 </div>
               </div>
             )}
@@ -734,30 +779,18 @@ export default function App() {
                 stories={wsState.stories}
                 privateEventCount={privateCount}
                 privateKeywordCount={keywordCount}
-                isGuest={isGuest}
                 busy={busy}
                 onGenerateStory={handleGenerateStory}
               />
             )}
-          </>
+          </div>
         )}
       </main>
-
-      <footer className="border-t border-rule bg-paper px-6 py-4">
-        <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-pine" aria-hidden="true" />
-            <span>Year-in-Review Analyst · Deterministic citation &amp; privacy verification</span>
-          </span>
-          <span>Model Garden target: Gemini 3.5</span>
-        </div>
-      </footer>
 
       {/* Evidence Slide-Over Drawer */}
       <EvidenceDrawer
         event={drawerEvent}
         shortIdFallback={drawerShortId}
-        isGuest={isGuest}
         updatingPrivacy={busy}
         onClose={handleCloseDrawer}
         onTogglePrivacy={handleToggleEventPrivacy}

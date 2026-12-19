@@ -18,7 +18,6 @@ import { categoryLabel, CitationChip, ConfidenceBadge, StatusBadge } from "./Bad
 interface InsightCardProps {
   insight: Insight;
   overrides: UserOverride[];
-  isGuest: boolean;
   busy: boolean;
   onInspectEvent: (shortId: string, trigger: HTMLButtonElement) => void;
   onChallengeSubmit: (
@@ -31,7 +30,6 @@ interface InsightCardProps {
 export function InsightCard({
   insight,
   overrides,
-  isGuest,
   busy,
   onInspectEvent,
   onChallengeSubmit,
@@ -85,10 +83,8 @@ export function InsightCard({
 
   return (
     <article
-      className={`rounded-xl border p-5 space-y-4 transition-colors ${
-        isDismissed
-          ? "border-rule bg-sand/50 opacity-75"
-          : "border-rule bg-surface"
+      className={`border-b border-rule pb-6 last:border-b-0 space-y-4 transition-opacity duration-150 ${
+        isDismissed ? "opacity-60" : ""
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -107,7 +103,7 @@ export function InsightCard({
             <>
               <button
                 type="button"
-                disabled={isGuest || busy}
+                disabled={busy}
                 onClick={() => openModal("reshape")}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-paper px-2.5 py-1.5 text-xs font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
               >
@@ -116,7 +112,7 @@ export function InsightCard({
               </button>
               <button
                 type="button"
-                disabled={isGuest || busy}
+                disabled={busy}
                 onClick={() => openModal("dismiss")}
                 className="inline-flex items-center gap-1 rounded-lg border border-rule bg-paper px-2.5 py-1.5 text-xs font-medium text-slate hover:border-crimson hover:text-crimson disabled:opacity-50"
                 aria-label={`Dismiss insight: ${insight.title}`}
@@ -128,7 +124,7 @@ export function InsightCard({
           ) : (
             <button
               type="button"
-              disabled={isGuest || busy}
+              disabled={busy}
               onClick={() => openModal("restore")}
               className="inline-flex items-center gap-1.5 rounded-lg border border-pine-border bg-pine-soft px-2.5 py-1.5 text-xs font-semibold text-pine hover:bg-pine hover:text-white disabled:opacity-50"
             >
@@ -141,7 +137,7 @@ export function InsightCard({
 
       {/* Before -> After reshaped block */}
       {insight.status === "reshaped" && insight.original_claim ? (
-        <div className="rounded-lg border border-pine-border bg-pine-soft/45 p-4 space-y-3">
+        <div className="border-y border-pine-border/70 bg-pine-soft/35 py-3.5 px-4 -mx-1 rounded-lg space-y-3">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -271,7 +267,7 @@ export function InsightCard({
               onChange={(e) => setFeedback(e.target.value)}
               placeholder={
                 modalAction === "reshape"
-                  ? "e.g., August looks quiet because I was on a 3-week sabbatical, not burned out."
+                  ? "Share context the analysis missed so the claim can be updated..."
                   : "Record why you are updating this insight..."
               }
               className="w-full rounded-lg border border-rule-strong bg-paper px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/80"
@@ -315,7 +311,6 @@ interface InsightsViewProps {
   coverageSummary: string | null;
   verificationWarnings: string[];
   lastCached: boolean | null;
-  isGuest: boolean;
   busy: boolean;
   onSynthesize: (force: boolean) => Promise<void>;
   onInspectEvent: (shortId: string, trigger: HTMLButtonElement) => void;
@@ -351,7 +346,6 @@ export function InsightsView({
   coverageSummary,
   verificationWarnings,
   lastCached,
-  isGuest,
   busy,
   onSynthesize,
   onInspectEvent,
@@ -361,23 +355,22 @@ export function InsightsView({
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
-        <div className="space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-tight text-ink">
-            Insights &amp; challenge loop
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-medium tracking-tight text-ink">
+            Insights
           </h1>
-          <p className="text-sm text-slate max-w-prose">
-            Every claim is post-verified against workspace timeline records. Click any{" "}
-            <code className="font-mono text-xs text-ink">[EV-xxxx]</code> badge to inspect the raw
-            entry, or challenge an insight to reshape it.
+          <p className="text-sm text-slate">
+            Click any <code className="font-mono text-xs text-ink">[EV-xxxx]</code> chip to verify
+            or challenge a claim.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={isGuest || busy}
+            disabled={busy}
             onClick={() => onSynthesize(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-pine hover:text-pine disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-surface px-3 py-2 text-xs font-semibold text-ink hover:border-pine hover:text-pine disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} aria-hidden="true" />
             <span>{busy ? "Synthesizing..." : "Re-synthesize"}</span>
@@ -385,9 +378,9 @@ export function InsightsView({
           <button
             type="button"
             onClick={onContinueToQA}
-            className="rounded-lg bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-hover"
+            className="rounded-lg bg-pine px-4 py-2 text-xs font-semibold text-white hover:bg-pine-hover"
           >
-            Open Q&amp;A &amp; Plan
+            Q&amp;A &amp; Plan
           </button>
         </div>
       </div>
@@ -431,7 +424,7 @@ export function InsightsView({
           </p>
           <button
             type="button"
-            disabled={isGuest || busy}
+            disabled={busy}
             onClick={() => onSynthesize(false)}
             className="inline-flex items-center gap-2 rounded-lg bg-pine px-5 py-2.5 text-sm font-semibold text-white hover:bg-pine-hover disabled:opacity-50"
           >
@@ -466,7 +459,6 @@ export function InsightsView({
                       key={insight.id}
                       insight={insight}
                       overrides={overrides}
-                      isGuest={isGuest}
                       busy={busy}
                       onInspectEvent={onInspectEvent}
                       onChallengeSubmit={onChallengeSubmit}

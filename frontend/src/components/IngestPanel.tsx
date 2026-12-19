@@ -1,17 +1,20 @@
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
   AlertCircle,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Loader2,
   Lock,
   Plus,
   RotateCcw,
   Search,
-  ShieldAlert,
   Unlock,
   Upload,
   X,
 } from "lucide-react";
 import type {
-  DemoPreset,
+  BatchUploadResponse,
   SourceFile,
   SourceType,
   TimelineEvent,
@@ -24,17 +27,40 @@ import { PrivacyBadge, SourceTypeIcon, sourceTypeLabel } from "./Badges";
 const ALLOWED_EXTS = [".csv", ".ics", ".md", ".txt", ".json"];
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
+type QueueItemState = "waiting" | "uploading" | "complete" | "duplicate" | "failed";
+
+interface QueueItem {
+  id: string;
+  file: File;
+  status: QueueItemState;
+  error: string | null;
+  eventCount: number;
+  clientInvalid: boolean;
+}
+
+function validateFileClient(file: File): string | null {
+  const lowerName = file.name.toLowerCase();
+  if (!ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext))) {
+    return `Unsupported type. Allowed: ${ALLOWED_EXTS.join(", ")}.`;
+  }
+  if (file.size === 0) {
+    return "File is empty.";
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    return `Exceeds 5 MB limit (${formatBytes(file.size)}).`;
+  }
+  return null;
+}
+
 interface IngestPanelProps {
   workspace: WorkspaceSummary;
   workspaces: WorkspaceSummary[];
   files: SourceFile[];
   events: TimelineEvent[];
-  isGuest: boolean;
   busy: boolean;
   onSelectWorkspace: (workspaceId: string) => void;
   onCreateWorkspace: (name: string, type: WorkspaceType, year: number) => Promise<void>;
-  onResetDemo: (preset: DemoPreset) => Promise<void>;
-  onUploadFile: (file: File, sourceType?: SourceType) => Promise<void>;
+  onUploadBatch: (files: File[], sourceType?: SourceType) => Promise<BatchUploadResponse>;
   onToggleFilePrivacy: (fileId: string, isPrivate: boolean) => Promise<void>;
   onToggleEventPrivacy: (eventId: string, isPrivate: boolean) => Promise<void>;
   onSaveKeywords: (keywords: string[]) => Promise<void>;
@@ -47,12 +73,10 @@ export function IngestPanel({
   workspaces,
   files,
   events,
-  isGuest,
   busy,
   onSelectWorkspace,
   onCreateWorkspace,
-  onResetDemo,
-  onUploadFile,
+  onUploadBatch,
   onToggleFilePrivacy,
   onToggleEventPrivacy,
   onSaveKeywords,
@@ -60,9 +84,11 @@ export function IngestPanel({
   onContinueToCoverage,
 }: IngestPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const queueSeqRef = useRef(0);
   const [dragActive, setDragActive] = useState(false);
   const [selectedSourceType, setSelectedSourceType] = useState<SourceType | "">("");
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [queueBusy, setQueueBusy] = useState(false);
   const [keywordInput, setKeywordInput] = useState("");
   const [eventFilter, setEventFilter] = useState("");
   const [onlyPrivate, setOnlyPrivate] = useState(false);
@@ -71,36 +97,120 @@ export function IngestPanel({
   const [newWsName, setNewWsName] = useState("");
   const [newWsType, setNewWsType] = useState<WorkspaceType>("personal");
 
-  const validateAndUpload = async (file: File) => {
-    setUploadError(null);
-    const lowerName = file.name.toLowerCase();
-    const extValid = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
-    if (!extValid) {
-      setUploadError(
-        `Unsupported file type for "${file.name}". Please upload ${ALLOWED_EXTS.join(", ")}.`,
+  const runBatchForItems = async (itemsToSend: QueueItem[]) => {
+    const sendable = itemsToSend.filter((item) => !item.clientInvalid);
+    if (sendable.length === 0) return;
+
+    const sendableIds = new Set(sendable.map((i) => i.id));
+    setQueueBusy(true);
+    setQueue((prev) =>
+      prev.map((item) =>
+        sendableIds.has(item.id)
+          ? { ...item, status: "uploading", error: null }
+          : item,
+      ),
+    );
+
+    try {
+      const response = await onUploadBatch(
+        sendable.map((i) => i.file),
+        selectedSourceType || undefined,
       );
-      return;
-    }
-    if (file.size === 0) {
-      setUploadError(`"${file.name}" is empty.`);
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      setUploadError(
-        `"${file.name}" (${formatBytes(file.size)}) exceeds the 5 MB per-file limit.`,
+
+      const usedResultIndexes = new Set<number>();
+      const updatesById = new Map<string, Partial<QueueItem>>();
+
+      for (const item of sendable) {
+        let matchIdx = -1;
+        for (let r = 0; r < response.results.length; r++) {
+          if (!usedResultIndexes.has(r) && response.results[r].filename === item.file.name) {
+            matchIdx = r;
+            break;
+          }
+        }
+        if (matchIdx === -1) {
+          updatesById.set(item.id, {
+            status: "failed",
+            error: "No result returned for this file.",
+          });
+          continue;
+        }
+        usedResultIndexes.add(matchIdx);
+        const res = response.results[matchIdx];
+        if (res.status === "ok") {
+          updatesById.set(item.id, {
+            status: "complete",
+            error: null,
+            eventCount: res.event_count,
+          });
+        } else if (res.status === "duplicate") {
+          updatesById.set(item.id, {
+            status: "duplicate",
+            error: res.error || "Already uploaded in this workspace.",
+            eventCount: res.event_count,
+          });
+        } else {
+          updatesById.set(item.id, {
+            status: "failed",
+            error: res.error || "Upload failed.",
+          });
+        }
+      }
+
+      setQueue((prev) =>
+        prev.map((item) =>
+          updatesById.has(item.id) ? { ...item, ...updatesById.get(item.id) } : item,
+        ),
       );
-      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Batch upload failed.";
+      setQueue((prev) =>
+        prev.map((item) =>
+          sendableIds.has(item.id)
+            ? { ...item, status: "failed", error: msg }
+            : item,
+        ),
+      );
+    } finally {
+      setQueueBusy(false);
     }
-    await onUploadFile(file, selectedSourceType || undefined);
+  };
+
+  const enqueueAndUpload = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    const newItems: QueueItem[] = incoming.map((file) => {
+      queueSeqRef.current += 1;
+      const validationError = validateFileClient(file);
+      return {
+        id: `q-${queueSeqRef.current}`,
+        file,
+        status: validationError ? "failed" : "waiting",
+        error: validationError,
+        eventCount: 0,
+        clientInvalid: Boolean(validationError),
+      };
+    });
+
+    setQueue((prev) => [...prev, ...newItems]);
+    await runBatchForItems(newItems);
+  };
+
+  const handleRetryFailed = async () => {
+    const failedRetryable = queue.filter(
+      (item) => item.status === "failed" && !item.clientInvalid,
+    );
+    if (failedRetryable.length === 0) return;
+    await runBatchForItems(failedRetryable);
   };
 
   const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragActive(false);
-    if (isGuest || busy) return;
-    const dropped = e.dataTransfer.files?.[0];
-    if (dropped) {
-      await validateAndUpload(dropped);
+    if (busy || queueBusy) return;
+    if (e.dataTransfer.files?.length > 0) {
+      await enqueueAndUpload(e.dataTransfer.files);
     }
   };
 
@@ -143,46 +253,41 @@ export function IngestPanel({
   });
 
   const privateEventCount = events.filter((ev) => ev.is_private).length;
+  const settledCount = queue.filter(
+    (item) =>
+      item.status === "complete" ||
+      item.status === "duplicate" ||
+      item.status === "failed",
+  ).length;
+  const retryableFailedCount = queue.filter(
+    (item) => item.status === "failed" && !item.clientInvalid,
+  ).length;
+  const progressPct = queue.length > 0 ? Math.round((settledCount / queue.length) * 100) : 0;
 
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
-        <div className="space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-tight text-ink">
-            Ingest &amp; privacy triage
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-medium tracking-tight text-ink">
+            Ingest &amp; privacy
           </h1>
-          <p className="text-sm text-slate max-w-prose">
-            Upload yearly artifacts and mark private files, individual entries, or restricted
-            keywords before running synthesis or exporting a shareable story.
+          <p className="text-sm text-slate">
+            Upload files and mark sensitive entries before synthesis.
           </p>
         </div>
         <button
           type="button"
           onClick={onContinueToCoverage}
-          className="rounded-lg bg-pine px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-pine-hover"
+          className="rounded-lg bg-pine px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-pine-hover"
         >
-          Inspect Coverage
+          View Coverage
         </button>
       </div>
 
-      {isGuest && (
-        <div
-          role="status"
-          className="flex items-start gap-3 rounded-xl border border-amber-border bg-amber-soft px-4 py-3 text-sm text-ink"
-        >
-          <ShieldAlert className="h-4 w-4 shrink-0 text-amber mt-0.5" aria-hidden="true" />
-          <p>
-            <strong>Read-Only Guest mode:</strong> Uploads, workspace creation, demo resets, and
-            privacy edits are disabled so seeded evaluator data stays intact. Sign in with an
-            Evaluator account for full write access.
-          </p>
-        </div>
-      )}
-
-      {/* Workspace selector & Demo reset */}
+      {/* Workspace selector */}
       <section
         aria-labelledby="workspace-bar-heading"
-        className="rounded-xl border border-rule bg-surface p-5 space-y-4"
+        className="border-b border-rule pb-6 space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="workspace-bar-heading" className="font-display text-xl font-medium text-ink">
@@ -191,25 +296,7 @@ export function IngestPanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={isGuest || busy}
-              onClick={() => onResetDemo("personal_2026")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Reset personal_2026</span>
-            </button>
-            <button
-              type="button"
-              disabled={isGuest || busy}
-              onClick={() => onResetDemo("team_2026")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Reset team_2026</span>
-            </button>
-            <button
-              type="button"
-              disabled={isGuest || busy}
+              disabled={busy}
               onClick={() => setShowCreateForm((v) => !v)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-pine-border bg-pine-soft px-3 py-1.5 text-xs font-semibold text-pine hover:bg-pine hover:text-white disabled:opacity-50"
             >
@@ -237,7 +324,7 @@ export function IngestPanel({
           </select>
         </div>
 
-        {showCreateForm && !isGuest && (
+        {showCreateForm && (
           <form
             onSubmit={handleCreateSubmit}
             className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-rule bg-paper p-4"
@@ -282,10 +369,10 @@ export function IngestPanel({
       </section>
 
       {/* Upload Dropzone + Private Keywords */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 border-b border-rule pb-8">
         <section
           aria-labelledby="upload-heading"
-          className="lg:col-span-7 rounded-xl border border-rule bg-surface p-5 space-y-4"
+          className="lg:col-span-7 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="upload-heading" className="font-display text-xl font-medium text-ink">
@@ -314,7 +401,7 @@ export function IngestPanel({
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              if (!isGuest) setDragActive(true);
+              setDragActive(true);
             }}
             onDragLeave={() => setDragActive(false)}
             onDrop={handleDrop}
@@ -322,11 +409,11 @@ export function IngestPanel({
               dragActive
                 ? "border-pine bg-pine-soft/70"
                 : "border-rule-strong bg-paper/70"
-            } ${isGuest ? "opacity-65" : ""}`}
+            }`}
           >
             <Upload className="mx-auto h-6 w-6 text-pine" aria-hidden="true" />
             <p className="mt-3 text-sm font-medium text-ink">
-              Drop a file here, or choose one from your computer
+              Drop files here, or choose from your computer
             </p>
             <p className="mt-1 text-xs text-muted">
               Supports <span className="font-mono">.csv, .ics, .md, .txt, .json</span> · Max 5 MB
@@ -337,34 +424,122 @@ export function IngestPanel({
               ref={fileInputRef}
               id="artifact-file-input"
               type="file"
+              multiple
               accept=".csv,.ics,.md,.txt,.json"
-              disabled={isGuest || busy}
+              disabled={busy || queueBusy}
               className="sr-only"
+              aria-label="Choose artifact files"
               onChange={async (e) => {
-                const file = e.target.files?.[0];
+                const picked = e.target.files ? Array.from(e.target.files) : [];
                 e.target.value = "";
-                if (file) await validateAndUpload(file);
+                if (picked.length > 0) await enqueueAndUpload(picked);
               }}
             />
 
             <button
               type="button"
-              disabled={isGuest || busy}
+              disabled={busy || queueBusy}
               onClick={() => fileInputRef.current?.click()}
               className="mt-4 inline-flex items-center gap-2 rounded-lg border border-pine bg-surface px-4 py-2 text-xs font-semibold text-pine transition-colors hover:bg-pine hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{busy ? "Uploading..." : "Choose file"}</span>
+              <span>{queueBusy ? "Uploading..." : "Choose files"}</span>
             </button>
           </div>
 
-          {uploadError && (
+          {queue.length > 0 && (
             <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-xs text-crimson"
+              aria-live="polite"
+              className="space-y-3 pt-2"
             >
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{uploadError}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-slate tabular">
+                  Upload queue: {settledCount} / {queue.length} processed
+                </span>
+                <div className="flex items-center gap-2">
+                  {retryableFailedCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy || queueBusy}
+                      onClick={handleRetryFailed}
+                      className="inline-flex items-center gap-1 rounded-md border border-crimson-border bg-crimson-soft px-2.5 py-1 text-xs font-semibold text-crimson hover:bg-crimson hover:text-white disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      <span>Retry failed ({retryableFailedCount})</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={queueBusy}
+                    onClick={() => setQueue([])}
+                    className="text-xs text-muted hover:text-ink disabled:opacity-50"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div
+                role="progressbar"
+                aria-label="Upload queue progress"
+                aria-valuemin={0}
+                aria-valuemax={queue.length}
+                aria-valuenow={settledCount}
+                className="h-1.5 w-full overflow-hidden rounded-full bg-sand"
+              >
+                <div
+                  className="h-full rounded-full bg-pine transition-[width] duration-200"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+
+              <ul className="divide-y divide-rule/70 border-t border-rule/70" aria-label="Queued files">
+                {queue.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-ink">{item.file.name}</p>
+                      {item.error && (
+                        <p className="text-[11px] text-crimson mt-0.5">{item.error}</p>
+                      )}
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${
+                        item.status === "complete"
+                          ? "bg-pine-soft text-pine"
+                          : item.status === "duplicate"
+                            ? "bg-amber-soft text-amber"
+                            : item.status === "failed"
+                              ? "bg-crimson-soft text-crimson"
+                              : "bg-sand text-slate"
+                      }`}
+                    >
+                      {item.status === "complete" && (
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {item.status === "duplicate" && (
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {item.status === "failed" && (
+                        <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {item.status === "uploading" && (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      )}
+                      {item.status === "waiting" && (
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span className="capitalize">
+                        {item.status === "complete"
+                          ? `complete (${item.eventCount})`
+                          : item.status}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </section>
@@ -372,7 +547,7 @@ export function IngestPanel({
         {/* Private Keywords Chip Editor */}
         <section
           aria-labelledby="keywords-heading"
-          className="lg:col-span-5 rounded-xl border border-rule bg-surface p-5 space-y-4"
+          className="lg:col-span-5 space-y-4"
         >
           <div>
             <h2 id="keywords-heading" className="font-display text-xl font-medium text-ink">
@@ -391,15 +566,15 @@ export function IngestPanel({
             <input
               id="keyword-input"
               type="text"
-              disabled={isGuest || busy}
+              disabled={busy}
               value={keywordInput}
               onChange={(e) => setKeywordInput(e.target.value)}
-              placeholder="e.g., salary, medical, divorce"
+              placeholder="e.g., salary, medical, private"
               className="flex-1 rounded-lg border border-rule-strong bg-paper px-3 py-2 text-sm text-ink placeholder:text-muted/80 disabled:opacity-60"
             />
             <button
               type="submit"
-              disabled={isGuest || busy || !keywordInput.trim()}
+              disabled={busy || !keywordInput.trim()}
               className="inline-flex items-center gap-1 rounded-lg bg-pine px-3 py-2 text-xs font-semibold text-white hover:bg-pine-hover disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -420,7 +595,7 @@ export function IngestPanel({
                   <span>{kw}</span>
                   <button
                     type="button"
-                    disabled={isGuest || busy}
+                    disabled={busy}
                     onClick={() => handleRemoveKeyword(kw)}
                     aria-label={`Remove restricted keyword ${kw}`}
                     className="rounded-full p-0.5 hover:bg-crimson/15 disabled:opacity-50"
@@ -451,8 +626,14 @@ export function IngestPanel({
         </div>
 
         {files.length === 0 ? (
-          <div className="p-6 text-sm text-muted">
-            No files uploaded yet. Upload an artifact above or reset a demo workspace.
+          <div className="p-6 text-sm text-slate">
+            No files uploaded yet. Upload your own{" "}
+            <code className="font-mono text-xs text-ink">.csv</code>,{" "}
+            <code className="font-mono text-xs text-ink">.ics</code>,{" "}
+            <code className="font-mono text-xs text-ink">.md</code>,{" "}
+            <code className="font-mono text-xs text-ink">.txt</code>, or{" "}
+            <code className="font-mono text-xs text-ink">.json</code> artifacts above to build your
+            timeline.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -492,7 +673,7 @@ export function IngestPanel({
                     <td className="py-3 px-5 text-right">
                       <button
                         type="button"
-                        disabled={isGuest || busy}
+                        disabled={busy}
                         onClick={() => onToggleFilePrivacy(file.id, !file.is_private)}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-paper px-2.5 py-1 text-xs font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
                         aria-label={`${file.is_private ? "Mark shareable" : "Mark private"} for file ${file.filename}`}
@@ -566,8 +747,8 @@ export function IngestPanel({
             filteredEvents.map((ev) => (
               <div
                 key={ev.id}
-                className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm ${
-                  ev.is_private ? "bg-crimson-soft/30" : ""
+                className={`event-row-virtual flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm transition-[background-color] duration-150 ${
+                  ev.is_private ? "bg-crimson-soft/25" : "hover:bg-paper/70"
                 }`}
               >
                 <div className="min-w-0 flex-1 space-y-1">
@@ -588,7 +769,7 @@ export function IngestPanel({
 
                 <button
                   type="button"
-                  disabled={isGuest || busy}
+                  disabled={busy}
                   onClick={() => onToggleEventPrivacy(ev.id, !ev.is_private)}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule-strong bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
                   aria-label={`${ev.is_private ? "Mark shareable" : "Mark private"} for event ${ev.short_id}`}

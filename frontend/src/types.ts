@@ -2,7 +2,6 @@ export type SourceType = "journal" | "calendar" | "expense" | "project_log" | "r
 export type FileExt = ".csv" | ".ics" | ".md" | ".txt" | ".json";
 export type UserRole = "evaluator" | "member" | "guest";
 export type WorkspaceType = "personal" | "team";
-export type DemoPreset = "personal_2026" | "team_2026";
 
 export type InsightCategory = "pattern" | "turning_point" | "blind_spot";
 export type ConfidenceLevel = "strong" | "moderate" | "thin_evidence";
@@ -37,13 +36,11 @@ export interface WorkspaceSummary {
 export interface AuthMeResponse {
   user: UserPublic;
   workspaces: WorkspaceSummary[];
-  demo_mode: boolean;
 }
 
 export interface LoginResponse {
   user: UserPublic;
   workspaces: WorkspaceSummary[];
-  demo_mode?: boolean;
 }
 
 export interface SourceFile {
@@ -233,4 +230,31 @@ export interface PrivacyPatchRequest {
   event_updates?: Array<{ event_id: string; is_private: boolean }>;
   file_updates?: Array<{ file_id: string; is_private: boolean }>;
   private_keywords?: string[];
+}
+
+export interface UploadFileResponse {
+  file: SourceFile;
+  events: TimelineEvent[];
+  coverage: CoverageReport;
+  workspace?: WorkspaceSummary | null;
+  timings_ms?: Record<string, number>;
+}
+
+export type BatchFileStatus = "ok" | "error" | "duplicate";
+
+export interface BatchFileResult {
+  filename: string;
+  status: BatchFileStatus;
+  error: string | null;
+  file: SourceFile | null;
+  event_count: number;
+}
+
+export interface BatchUploadResponse {
+  results: BatchFileResult[];
+  files: SourceFile[];
+  events: TimelineEvent[];
+  coverage: CoverageReport;
+  workspace: WorkspaceSummary | null;
+  timings_ms?: Record<string, number>;
 }

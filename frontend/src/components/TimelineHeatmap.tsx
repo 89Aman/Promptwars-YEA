@@ -24,27 +24,26 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
-        <div className="space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-tight text-ink">
-            Coverage &amp; deterministic rollups
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-medium tracking-tight text-ink">
+            Coverage &amp; rollups
           </h1>
-          <p className="text-sm text-slate max-w-prose">
-            Computed directly from parsed timeline records for {coverage.year} before AI synthesis
-            runs, so sparse months and missing categories are surfaced honestly.
+          <p className="text-sm text-slate">
+            {coverage.year} timeline density and sparse-month flags.
           </p>
         </div>
         <button
           type="button"
           onClick={onContinueToInsights}
-          className="rounded-lg bg-pine px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-pine-hover"
+          className="rounded-lg bg-pine px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-pine-hover"
         >
-          View Insights &amp; Challenge
+          View Insights
         </button>
       </div>
 
       {/* Quantitative rollups row */}
-      <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-rule bg-surface p-4">
+      <dl className="grid grid-cols-2 gap-6 lg:grid-cols-4 border-b border-rule pb-7">
+        <div>
           <dt className="flex items-center gap-1.5 text-xs font-medium text-slate">
             <Calendar className="h-3.5 w-3.5 text-pine" aria-hidden="true" />
             <span>Total events</span>
@@ -52,12 +51,12 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
           <dd className="mt-2 font-display text-3xl font-medium text-ink tabular">
             {rollups.total_events}
           </dd>
-          <p className="mt-1 text-xs text-muted">
+          <dd className="mt-1 text-xs text-muted">
             {months.filter((m) => m.total_events > 0).length} of 12 months populated
-          </p>
+          </dd>
         </div>
 
-        <div className="rounded-xl border border-rule bg-surface p-4">
+        <div>
           <dt className="flex items-center gap-1.5 text-xs font-medium text-slate">
             <Lock className="h-3.5 w-3.5 text-crimson" aria-hidden="true" />
             <span>Private events</span>
@@ -65,12 +64,12 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
           <dd className="mt-2 font-display text-3xl font-medium text-ink tabular">
             {rollups.private_events}
           </dd>
-          <p className="mt-1 text-xs text-muted">
+          <dd className="mt-1 text-xs text-muted">
             Stripped automatically before Story export
-          </p>
+          </dd>
         </div>
 
-        <div className="rounded-xl border border-rule bg-surface p-4">
+        <div>
           <dt className="flex items-center gap-1.5 text-xs font-medium text-slate">
             <DollarSign className="h-3.5 w-3.5 text-pine" aria-hidden="true" />
             <span>Tracked spend</span>
@@ -78,14 +77,14 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
           <dd className="mt-2 font-display text-3xl font-medium text-ink tabular">
             {formatCurrency(rollups.total_spend)}
           </dd>
-          <p className="mt-1 text-xs text-muted tabular">
+          <dd className="mt-1 text-xs text-muted tabular">
             {rollups.peak_spend_month
               ? `Peak: ${formatMonthShort(rollups.peak_spend_month)} (${formatCurrency(peakSpendValue)})`
               : "No spend records"}
-          </p>
+          </dd>
         </div>
 
-        <div className="rounded-xl border border-rule bg-surface p-4">
+        <div>
           <dt className="flex items-center gap-1.5 text-xs font-medium text-slate">
             <Clock className="h-3.5 w-3.5 text-pine" aria-hidden="true" />
             <span>Meeting hours</span>
@@ -94,11 +93,11 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
             {rollups.total_meeting_hours.toFixed(1)}
             <span className="ml-1 font-sans text-sm font-normal text-muted">hrs</span>
           </dd>
-          <p className="mt-1 text-xs text-muted tabular">
+          <dd className="mt-1 text-xs text-muted tabular">
             {rollups.peak_meeting_week
               ? `Peak week: ${rollups.peak_meeting_week} (${peakWeekHours.toFixed(1)}h)`
               : "No calendar durations"}
-          </p>
+          </dd>
         </div>
       </dl>
 
@@ -143,7 +142,7 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
                 aria-label={desc}
                 className="flex flex-col items-center gap-2 group"
               >
-                <div className="relative flex h-40 w-full items-end justify-center rounded-md bg-paper/80 px-1 pt-6 pb-0 border border-rule/60">
+                <div className="relative flex h-40 w-full items-end justify-center rounded-md bg-paper/60 px-1 pt-6 pb-0">
                   <span
                     className={`absolute top-1.5 font-mono text-[11px] font-medium tabular ${
                       m.low_coverage ? "text-amber" : "text-slate"
@@ -163,14 +162,10 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
                 </div>
                 <div className="flex flex-col items-center gap-0.5 text-center">
                   <span className="font-mono text-xs font-medium text-ink">{label}</span>
-                  {m.low_coverage ? (
+                  {m.low_coverage && (
                     <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber">
                       <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span>Low</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-muted" aria-hidden="true">
-                      OK
                     </span>
                   )}
                 </div>
@@ -232,10 +227,10 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
       </figure>
 
       {/* Thin-data caveats + Top tags */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 pt-2">
         <section
           aria-labelledby="thin-data-heading"
-          className="lg:col-span-7 rounded-xl border border-amber-border bg-amber-soft/70 p-5 space-y-3"
+          className="lg:col-span-7 border-t border-amber-border pt-4 space-y-3"
         >
           <div className="flex items-center gap-2 text-amber">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -274,7 +269,7 @@ export function TimelineHeatmap({ coverage, onContinueToInsights }: TimelineHeat
 
         <section
           aria-labelledby="top-tags-heading"
-          className="lg:col-span-5 rounded-xl border border-rule bg-surface p-5 space-y-3"
+          className="lg:col-span-5 border-t border-rule pt-4 space-y-3"
         >
           <div className="flex items-center gap-2">
             <Tag className="h-4 w-4 text-pine shrink-0" aria-hidden="true" />

@@ -8,7 +8,7 @@
   --color-ink: #1c1b18;
   --color-slate: #57534e;
   --color-muted: #6e685f;
-  --color-rule: #e3ded4;
+  --color-rule: #e5e0d7;
   --color-rule-strong: #cfc8ba;
   --color-pine: #1b5e52;
   --color-pine-hover: #14483f;
@@ -24,6 +24,8 @@
   --font-display: "Newsreader", Georgia, "Times New Roman", serif;
   --font-sans: "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -60,13 +62,13 @@
     outline-offset: 2px;
   }
 
-  /* Custom refined scrollbars */
+  /* Quiet refined scrollbars */
   ::-webkit-scrollbar {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: var(--color-paper);
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
     background: var(--color-rule-strong);
@@ -78,6 +80,136 @@
   }
 }
 
+/* ── Acrylic Frosted-Glass Login Surface ── */
+.acrylic-stage {
+  position: relative;
+  overflow: hidden;
+  background-color: #f6f3ed;
+}
+
+.acrylic-orb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.acrylic-orb-sage {
+  width: min(56vw, 680px);
+  height: min(56vw, 680px);
+  top: -16%;
+  left: -10%;
+  background: radial-gradient(circle, rgba(27, 94, 82, 0.14) 0%, rgba(27, 94, 82, 0.04) 48%, rgba(27, 94, 82, 0) 74%);
+}
+
+.acrylic-orb-stone {
+  width: min(52vw, 620px);
+  height: min(52vw, 620px);
+  bottom: -18%;
+  right: -8%;
+  background: radial-gradient(circle, rgba(168, 152, 130, 0.22) 0%, rgba(214, 203, 186, 0.08) 50%, rgba(214, 203, 186, 0) 76%);
+}
+
+.acrylic-orb-ivory {
+  width: min(44vw, 520px);
+  height: min(44vw, 520px);
+  top: 28%;
+  right: 22%;
+  background: radial-gradient(circle, rgba(255, 252, 244, 0.9) 0%, rgba(255, 252, 244, 0.35) 52%, rgba(255, 252, 244, 0) 78%);
+}
+
+.acrylic-card {
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 0 0 1px rgba(28, 27, 24, 0.06),
+    0 20px 50px -20px rgba(28, 27, 24, 0.14),
+    0 4px 12px -4px rgba(28, 27, 24, 0.05);
+}
+
+/* ── GPU-only transitions & motion ── */
+@keyframes orbDriftA {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(28px, 20px, 0) scale(1.04); }
+}
+
+@keyframes orbDriftB {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-24px, -18px, 0) scale(1.03); }
+}
+
+@keyframes stageIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes drawerBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0.92;
+    transform: translate3d(32px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes calmPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .acrylic-orb-sage {
+    animation: orbDriftA 26s var(--ease-editorial) infinite;
+  }
+  .acrylic-orb-stone {
+    animation: orbDriftB 32s var(--ease-editorial) infinite;
+  }
+  .stage-enter {
+    animation: stageIn 200ms var(--ease-editorial) both;
+  }
+  .drawer-backdrop-enter {
+    animation: drawerBackdropIn 180ms var(--ease-editorial) both;
+  }
+  .drawer-panel-enter {
+    animation: drawerSlideIn 220ms var(--ease-editorial) both;
+  }
+  .pulse-calm {
+    animation: calmPulse 1.8s ease-in-out infinite;
+  }
+}
+
+/* Long list virtualization for 60fps scrolling */
+.event-row-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 56px;
+}
+
+/* Consistent GPU-friendly interactive transitions */
+button,
+a,
+input,
+select,
+textarea {
+  transition-timing-function: var(--ease-editorial);
+}
+
 /* Native modal scroll containment (Modern Web Guidance) */
 dialog:modal {
   overscroll-behavior: contain;
@@ -86,15 +218,15 @@ dialog:modal {
   border-radius: 14px;
   background-color: var(--color-surface);
   color: var(--color-ink);
-  box-shadow: 0 24px 60px -12px rgba(28, 27, 24, 0.22);
-  max-width: min(560px, calc(100vw - 2rem));
+  box-shadow: 0 24px 60px -16px rgba(28, 27, 24, 0.22);
+  max-width: min(540px, calc(100vw - 2rem));
   width: 100%;
   margin: auto;
 }
 
 dialog::backdrop {
-  background-color: rgba(28, 27, 24, 0.42);
-  backdrop-filter: blur(2px);
+  background-color: rgba(28, 27, 24, 0.36);
+  backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -111,7 +243,7 @@ dialog::backdrop {
   font-weight: 600;
   font-size: 0.875rem;
   text-decoration: none;
-  transition: top 0.15s ease-out;
+  transition: top 160ms var(--ease-editorial);
 }
 .skip-link:focus {
   top: 1rem;
@@ -122,18 +254,13 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle paper grain rule without noisy textures */
-.editorial-rule {
-  border-color: var(--color-rule);
-}
-
 /* Prose styling for XSS-safe react-markdown story preview */
 .story-prose {
   font-family: var(--font-display);
   font-size: 1.0625rem;
-  line-height: 1.72;
+  line-height: 1.74;
   color: var(--color-ink);
-  max-width: 72ch;
+  max-width: 70ch;
 }
 .story-prose h1 {
   font-size: 2rem;
@@ -143,26 +270,26 @@ dialog::backdrop {
   margin: 0 0 1rem;
 }
 .story-prose h2 {
-  font-size: 1.4rem;
+  font-size: 1.375rem;
   line-height: 1.28;
   font-weight: 600;
   letter-spacing: -0.015em;
-  margin: 2rem 0 0.75rem;
+  margin: 2.25rem 0 0.75rem;
   padding-bottom: 0.35rem;
   border-bottom: 1px solid var(--color-rule);
 }
 .story-prose h3 {
-  font-size: 1.15rem;
+  font-size: 1.125rem;
   line-height: 1.35;
   font-weight: 600;
   margin: 1.5rem 0 0.5rem;
 }
 .story-prose p {
-  margin: 0 0 1rem;
+  margin: 0 0 1.05rem;
 }
 .story-prose ul,
 .story-prose ol {
-  margin: 0 0 1rem;
+  margin: 0 0 1.05rem;
   padding-left: 1.5rem;
 }
 .story-prose ul {
@@ -175,8 +302,8 @@ dialog::backdrop {
   margin-bottom: 0.4rem;
 }
 .story-prose blockquote {
-  margin: 1.25rem 0;
-  padding: 0.75rem 1.15rem;
+  margin: 1.5rem 0;
+  padding: 0.85rem 1.25rem;
   background-color: var(--color-sand);
   border-left: 1px solid var(--color-pine);
   color: var(--color-slate);
@@ -196,24 +323,25 @@ dialog::backdrop {
 .story-prose hr {
   border: 0;
   border-top: 1px solid var(--color-rule);
-  margin: 1.75rem 0;
+  margin: 2rem 0;
 }
 .story-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1.25rem 0;
+  margin: 1.5rem 0;
   font-family: var(--font-sans);
   font-size: 0.875rem;
 }
 .story-prose th,
 .story-prose td {
-  border: 1px solid var(--color-rule);
-  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--color-rule);
+  padding: 0.6rem 0.75rem;
   text-align: left;
 }
 .story-prose th {
-  background-color: var(--color-sand);
+  color: var(--color-slate);
   font-weight: 600;
+  font-size: 0.75rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -6,7 +6,6 @@ import { PrivacyBadge, SourceTypeIcon, sourceTypeLabel } from "./Badges";
 interface EvidenceDrawerProps {
   event: TimelineEvent | null;
   shortIdFallback: string | null;
-  isGuest: boolean;
   updatingPrivacy: boolean;
   onClose: () => void;
   onTogglePrivacy: (eventId: string, nextPrivate: boolean) => Promise<void>;
@@ -15,7 +14,6 @@ interface EvidenceDrawerProps {
 export function EvidenceDrawer({
   event,
   shortIdFallback,
-  isGuest,
   updatingPrivacy,
   onClose,
   onTogglePrivacy,
@@ -45,16 +43,16 @@ export function EvidenceDrawer({
     <div className="fixed inset-0 z-50 flex justify-end">
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-ink/35 backdrop-blur-[1px]"
+        className="drawer-backdrop-enter absolute inset-0 bg-ink/30 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={onClose}
       />
 
-      <aside
+      <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="evidence-drawer-title"
-        className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-rule-strong bg-surface shadow-2xl"
+        className="drawer-panel-enter relative z-10 flex h-full w-full max-w-lg flex-col border-l border-rule bg-surface shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-rule px-6 py-5">
           <div className="space-y-1.5">
@@ -91,7 +89,7 @@ export function EvidenceDrawer({
             </p>
           ) : (
             <>
-              <dl className="grid grid-cols-2 gap-4 rounded-lg border border-rule bg-paper p-4 text-sm">
+              <dl className="grid grid-cols-2 gap-4 border-b border-rule pb-5 text-sm">
                 <div>
                   <dt className="text-xs font-medium text-muted">Date</dt>
                   <dd className="mt-1 inline-flex items-center gap-1.5 font-mono text-xs text-ink tabular">
@@ -115,7 +113,7 @@ export function EvidenceDrawer({
                 >
                   Exact source snippet
                 </h3>
-                <div className="rounded-lg border border-rule bg-paper p-4 text-sm leading-relaxed text-ink whitespace-pre-wrap">
+                <div className="border-l border-rule pl-4 text-sm leading-relaxed text-ink whitespace-pre-wrap">
                   {event.content}
                 </div>
               </section>
@@ -178,7 +176,7 @@ export function EvidenceDrawer({
             </div>
             <button
               type="button"
-              disabled={isGuest || updatingPrivacy}
+              disabled={updatingPrivacy}
               onClick={() => onTogglePrivacy(event.id, !event.is_private)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-55 disabled:cursor-not-allowed ${
                 event.is_private
@@ -200,7 +198,7 @@ export function EvidenceDrawer({
             </button>
           </div>
         )}
-      </aside>
+      </div>
     </div>
   );
 }

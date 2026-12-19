@@ -1,12 +1,11 @@
-import { useState, type FormEvent } from "react";
-import { AlertTriangle, Send, Square, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AlertTriangle, Send, Square } from "lucide-react";
 import type { QAMessage, TimelineEvent } from "../types";
 import { useQAStream } from "../api/useQAStream";
 import { CitationChip } from "./Badges";
 
 interface QAChatProps {
   workspaceId: string;
-  workspaceType: "personal" | "team";
   messages: QAMessage[];
   eventsByShortId: Map<string, TimelineEvent>;
   onMessageCommitted: (userMsg: QAMessage, assistantMsg: QAMessage) => void;
@@ -40,7 +39,6 @@ function renderWithCitations(
 
 export function QAChat({
   workspaceId,
-  workspaceType,
   messages,
   eventsByShortId,
   onMessageCommitted,
@@ -48,19 +46,17 @@ export function QAChat({
 }: QAChatProps) {
   const [question, setQuestion] = useState("");
   const stream = useQAStream(workspaceId, onMessageCommitted);
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
 
-  const starterPrompts =
-    workspaceType === "team"
-      ? [
-          "What drove scope creep and release-week fatigue this year?",
-          "How reliable is our Q3 retrospective evidence?",
-          "Which calendar weeks had the heaviest meeting load?",
-        ]
-      : [
-          "When did my biggest energy drains and spend spikes happen?",
-          "What happened in August? Do we have enough evidence?",
-          "How did dropping a client in June change the second half of the year?",
-        ];
+  useEffect(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    if (messages.length === 0 && !stream.isStreaming) return;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: stream.isStreaming ? "auto" : "smooth",
+    });
+  }, [messages.length, stream.isStreaming, stream.streamingText]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -75,44 +71,26 @@ export function QAChat({
       aria-labelledby="qa-heading"
       className="flex flex-col rounded-xl border border-rule bg-surface overflow-hidden"
     >
-      <div className="border-b border-rule px-5 py-4 flex items-center justify-between gap-3">
-        <div>
-          <h2 id="qa-heading" className="font-display text-2xl font-medium text-ink">
-            Ask about your year
-          </h2>
-          <p className="text-xs text-slate">
-            Streaming Q&amp;A retrieves relevant timeline records and flags sparse data honestly.
-          </p>
-        </div>
-        <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-rule bg-paper px-2.5 py-1 text-[11px] font-mono text-muted">
-          <Sparkles className="h-3 w-3 text-pine" aria-hidden="true" />
-          <span>SSE + BM25</span>
-        </span>
+      <div className="border-b border-rule px-5 py-4">
+        <h2 id="qa-heading" className="font-display text-xl font-medium text-ink">
+          Ask about your year
+        </h2>
       </div>
 
       {/* Transcript */}
       <div
+        ref={transcriptRef}
         aria-live="polite"
         aria-atomic="false"
-        className="flex-1 min-h-[280px] max-h-[480px] overflow-y-auto px-5 py-5 space-y-4 bg-paper/45"
+        className="flex-1 min-h-[280px] max-h-[480px] overflow-y-auto px-5 py-5 space-y-4 bg-paper/40"
       >
         {messages.length === 0 && !stream.isStreaming && (
-          <div className="space-y-4 py-4">
-            <p className="text-sm text-slate">
-              Try asking about a specific month, spending spike, decision, or data gap:
+          <div className="py-8 text-center">
+            <p className="text-sm text-slate max-w-sm mx-auto">
+              Ask any question about your uploaded events, months, spending, meetings, or data
+              coverage. Responses cite verified <code className="font-mono text-xs">[EV-xxxx]</code>{" "}
+              entries.
             </p>
-            <div className="flex flex-col gap-2">
-              {starterPrompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => stream.ask(prompt)}
-                  className="text-left rounded-lg border border-rule-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-colors hover:border-pine hover:bg-pine-soft/40"
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
           </div>
         )}
 
@@ -212,7 +190,7 @@ export function QAChat({
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           disabled={stream.isStreaming}
-          placeholder="Ask about a month, pattern, decision, or gap..."
+          placeholder="Ask a question about your uploaded year..."
           className="flex-1 rounded-lg border border-rule-strong bg-paper px-3.5 py-2 text-sm text-ink placeholder:text-muted/80 disabled:opacity-60"
         />
         {stream.isStreaming ? (

@@ -18,7 +18,6 @@ interface StoryStudioProps {
   stories: ShareableStory[];
   privateEventCount: number;
   privateKeywordCount: number;
-  isGuest: boolean;
   busy: boolean;
   onGenerateStory: (tone: StoryTone) => Promise<ShareableStory | null>;
 }
@@ -53,7 +52,6 @@ export function StoryStudio({
   stories,
   privateEventCount,
   privateKeywordCount,
-  isGuest,
   busy,
   onGenerateStory,
 }: StoryStudioProps) {
@@ -76,43 +74,40 @@ export function StoryStudio({
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
-        <div className="space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-tight text-ink">
-            Story Studio &amp; privacy gate
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-medium tracking-tight text-ink">
+            Story Studio
           </h1>
-          <p className="text-sm text-slate max-w-prose">
-            Private events, private files, and restricted keywords are stripped by deterministic
-            code <em>before</em> the model generates your narrative, then scanned again afterward.
+          <p className="text-sm text-slate">
+            Private entries and keywords are stripped before generation.
           </p>
         </div>
 
         <button
           type="button"
-          disabled={isGuest || busy}
+          disabled={busy}
           onClick={handleGenerate}
-          className="inline-flex items-center gap-2 rounded-lg bg-pine px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-pine-hover disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-lg bg-pine px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-pine-hover disabled:opacity-50"
         >
-          <Sparkles className="h-4 w-4" aria-hidden="true" />
-          <span>{busy ? "Filtering & generating..." : "Generate redacted story"}</span>
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{busy ? "Generating..." : "Generate story"}</span>
         </button>
       </div>
 
       {/* Tone Picker */}
-      <fieldset className="space-y-3">
-        <legend className="text-xs font-semibold uppercase tracking-wider text-muted">
-          Choose narrative tone
-        </legend>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <fieldset className="space-y-2.5">
+        <legend className="text-xs font-medium text-muted">Tone</legend>
+        <div className="flex flex-wrap gap-2">
           {TONES.map((item) => {
             const Icon = item.icon;
             const selected = tone === item.id;
             return (
               <label
                 key={item.id}
-                className={`cursor-pointer rounded-xl border p-4 transition-colors ${
+                className={`cursor-pointer inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
                   selected
-                    ? "border-pine bg-pine-soft/65"
-                    : "border-rule bg-surface hover:border-rule-strong"
+                    ? "border-pine bg-pine-soft text-pine"
+                    : "border-rule-strong bg-surface text-slate hover:text-ink"
                 }`}
               >
                 <input
@@ -123,28 +118,22 @@ export function StoryStudio({
                   onChange={() => setTone(item.id)}
                   className="sr-only"
                 />
-                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${selected ? "text-pine" : "text-slate"}`}
-                    aria-hidden="true"
-                  />
-                  <span>{item.label}</span>
-                </div>
-                <p className="mt-1.5 text-xs text-slate leading-relaxed">{item.description}</p>
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{item.label}</span>
               </label>
             );
           })}
         </div>
         <p className="text-xs text-muted tabular">
-          Pre-flight privacy rule set: <strong className="text-ink">{privateEventCount}</strong>{" "}
-          private event{privateEventCount === 1 ? "" : "s"} and{" "}
+          <strong className="text-ink">{privateEventCount}</strong> private event
+          {privateEventCount === 1 ? "" : "s"} ·{" "}
           <strong className="text-ink">{privateKeywordCount}</strong> restricted keyword
-          {privateKeywordCount === 1 ? "" : "s"} armed for stripping.
+          {privateKeywordCount === 1 ? "" : "s"} armed.
         </p>
       </fieldset>
 
       {!activeStory ? (
-        <div className="rounded-xl border border-dashed border-rule-strong bg-surface p-10 text-center space-y-3">
+        <div className="rounded-xl border border-rule bg-surface p-12 text-center space-y-3">
           <FileText className="mx-auto h-6 w-6 text-slate" aria-hidden="true" />
           <h2 className="font-display text-2xl font-medium text-ink">
             Ready to generate your shareable story
@@ -254,11 +243,7 @@ export function StoryStudio({
           )}
 
           {/* XSS-safe Markdown preview (NO rehype-raw) */}
-          <article className="rounded-xl border border-rule bg-surface px-6 py-8 sm:px-10 sm:py-10">
-            <div className="mb-4 flex items-center justify-between gap-2 border-b border-rule pb-3 text-xs text-muted">
-              <span className="capitalize font-medium">{activeStory.tone.replace("_", " ")}</span>
-              <span>XSS-safe Markdown preview</span>
-            </div>
+          <article className="rounded-xl border border-rule bg-surface px-6 py-9 sm:px-12 sm:py-12">
             <div className="story-prose">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{activeStory.markdown_body}</ReactMarkdown>
             </div>

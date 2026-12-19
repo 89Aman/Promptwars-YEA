@@ -1,17 +1,17 @@
 import type {
   AuthMeResponse,
+  BatchUploadResponse,
   CoverageReport,
-  DemoPreset,
   Insight,
   LoginResponse,
   OverrideAction,
   PrivacyPatchRequest,
   ShareableStory,
-  SourceFile,
   SourceType,
   StoryTone,
   SynthesisResult,
   TimelineEvent,
+  UploadFileResponse,
   UserOverride,
   WorkspaceState,
   WorkspaceSummary,
@@ -66,7 +66,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   // Auth
   providers(): Promise<{
-    demo_mode: boolean;
     neon_auth_enabled: boolean;
     neon_auth_base_url: string;
   }> {
@@ -91,10 +90,14 @@ export const api = {
     });
   },
 
-  demoGuest(): Promise<LoginResponse> {
-    return request<LoginResponse>("/api/v1/auth/demo-guest", {
+  register(
+    email: string,
+    password: string,
+    displayName: string,
+  ): Promise<LoginResponse> {
+    return request<LoginResponse>("/api/v1/auth/register", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify({ email, password, display_name: displayName }),
     });
   },
 
@@ -116,17 +119,6 @@ export const api = {
     });
   },
 
-  resetDemo(preset: DemoPreset): Promise<{
-    workspace: WorkspaceSummary;
-    files: SourceFile[];
-    events: TimelineEvent[];
-    insights: Insight[];
-  }> {
-    return request(`/api/v1/workspaces/demo/${preset}/reset`, {
-      method: "POST",
-    });
-  },
-
   getWorkspaceState(workspaceId: string): Promise<WorkspaceState> {
     return request<WorkspaceState>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/state`);
   },
@@ -136,20 +128,37 @@ export const api = {
     workspaceId: string,
     file: File,
     sourceType?: SourceType,
-  ): Promise<{
-    file: SourceFile;
-    events: TimelineEvent[];
-    coverage: CoverageReport;
-  }> {
+  ): Promise<UploadFileResponse> {
     const formData = new FormData();
     formData.append("file", file);
     if (sourceType) {
       formData.append("source_type", sourceType);
     }
-    return request(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files`, {
+    return request<UploadFileResponse>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files`, {
       method: "POST",
       body: formData,
     });
+  },
+
+  uploadFilesBatch(
+    workspaceId: string,
+    files: File[],
+    sourceType?: SourceType,
+  ): Promise<BatchUploadResponse> {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append("files", file);
+    }
+    if (sourceType) {
+      formData.append("source_type", sourceType);
+    }
+    return request<BatchUploadResponse>(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/batch`,
+      {
+        method: "POST",
+        body: formData,
+      },
+    );
   },
 
   getCoverage(workspaceId: string): Promise<CoverageReport> {

@@ -13,7 +13,6 @@ interface PlanBuilderProps {
   plan: YearAheadPlan | null;
   targetYearDefault: number;
   insights: Insight[];
-  isGuest: boolean;
   busy: boolean;
   onGeneratePlan: (targetYear: number) => Promise<void>;
   onSavePlan: (targetYear: number, data: YearAheadPlanData) => Promise<void>;
@@ -29,7 +28,6 @@ export function PlanBuilder({
   plan,
   targetYearDefault,
   insights,
-  isGuest,
   busy,
   onGeneratePlan,
   onSavePlan,
@@ -137,7 +135,7 @@ export function PlanBuilder({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={isGuest || busy}
+            disabled={busy}
             onClick={() => onGeneratePlan(targetYear)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-pine-border bg-pine-soft px-3 py-1.5 text-xs font-semibold text-pine hover:bg-pine hover:text-white disabled:opacity-50"
           >
@@ -148,7 +146,7 @@ export function PlanBuilder({
           {draft && (
             <button
               type="button"
-              disabled={isGuest || busy || !dirty}
+              disabled={busy || !dirty}
               onClick={handleSave}
               className="inline-flex items-center gap-1.5 rounded-lg bg-pine px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-pine-hover disabled:opacity-50"
             >
@@ -160,14 +158,14 @@ export function PlanBuilder({
       </div>
 
       {!draft ? (
-        <div className="rounded-lg border border-dashed border-rule-strong bg-paper/70 p-8 text-center space-y-3">
+        <div className="rounded-lg bg-paper/70 py-10 px-6 text-center space-y-3">
           <p className="text-sm text-slate">
             Generate a concrete {targetYear} roadmap derived directly from active and reshaped
             insights.
           </p>
           <button
             type="button"
-            disabled={isGuest || busy}
+            disabled={busy}
             onClick={() => onGeneratePlan(targetYear)}
             className="inline-flex items-center gap-2 rounded-lg bg-pine px-4 py-2 text-xs font-semibold text-white hover:bg-pine-hover disabled:opacity-50"
           >
@@ -186,7 +184,7 @@ export function PlanBuilder({
               {draft.quarterly_focus.map((qf, idx) => (
                 <div
                   key={qf.quarter}
-                  className="rounded-lg border border-rule bg-paper/70 p-3.5 space-y-2.5"
+                  className="border-t border-rule pt-3 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="rounded-md bg-pine px-2 py-0.5 font-mono text-xs font-semibold text-white">
@@ -204,7 +202,6 @@ export function PlanBuilder({
                   <input
                     id={`q-theme-${qf.quarter}`}
                     type="text"
-                    disabled={isGuest}
                     value={qf.theme}
                     onChange={(e) => updateQuarter(idx, { theme: e.target.value })}
                     className="w-full rounded-md border border-rule-strong bg-surface px-2.5 py-1.5 text-sm font-medium text-ink disabled:opacity-75"
@@ -215,7 +212,6 @@ export function PlanBuilder({
                   <textarea
                     id={`q-obj-${qf.quarter}`}
                     rows={3}
-                    disabled={isGuest}
                     value={qf.objectives.join("\n")}
                     onChange={(e) =>
                       updateQuarter(idx, {
@@ -249,7 +245,6 @@ export function PlanBuilder({
               </h3>
               <button
                 type="button"
-                disabled={isGuest}
                 onClick={addHabit}
                 className="inline-flex items-center gap-1 rounded-md border border-rule-strong bg-paper px-2 py-1 text-[11px] font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
               >
@@ -269,7 +264,6 @@ export function PlanBuilder({
                     </label>
                     <select
                       id={`habit-action-${idx}`}
-                      disabled={isGuest}
                       value={hr.action}
                       onChange={(e) =>
                         updateHabit(idx, { action: e.target.value as HabitRule["action"] })
@@ -286,7 +280,6 @@ export function PlanBuilder({
                     <input
                       id={`habit-rule-${idx}`}
                       type="text"
-                      disabled={isGuest}
                       value={hr.rule}
                       onChange={(e) => updateHabit(idx, { rule: e.target.value })}
                       placeholder="Concrete habit rule..."
@@ -294,7 +287,6 @@ export function PlanBuilder({
                     />
                     <button
                       type="button"
-                      disabled={isGuest}
                       onClick={() => removeHabit(idx)}
                       aria-label={`Remove habit rule ${idx + 1}`}
                       className="rounded-md p-1 text-muted hover:text-crimson disabled:opacity-40"
@@ -308,7 +300,6 @@ export function PlanBuilder({
                   <input
                     id={`habit-rationale-${idx}`}
                     type="text"
-                    disabled={isGuest}
                     value={hr.rationale}
                     onChange={(e) => updateHabit(idx, { rationale: e.target.value })}
                     placeholder="Why this matters based on last year..."
@@ -328,7 +319,6 @@ export function PlanBuilder({
               </h3>
               <button
                 type="button"
-                disabled={isGuest}
                 onClick={addGuardrail}
                 className="inline-flex items-center gap-1 rounded-md border border-rule-strong bg-paper px-2 py-1 text-[11px] font-medium text-ink hover:border-pine hover:text-pine disabled:opacity-50"
               >
@@ -350,7 +340,6 @@ export function PlanBuilder({
                     <input
                       id={`gr-trigger-${idx}`}
                       type="text"
-                      disabled={isGuest}
                       value={gr.trigger}
                       onChange={(e) => updateGuardrail(idx, { trigger: e.target.value })}
                       placeholder="Weekly meetings exceed 18 hours..."
@@ -358,7 +347,6 @@ export function PlanBuilder({
                     />
                     <button
                       type="button"
-                      disabled={isGuest}
                       onClick={() => removeGuardrail(idx)}
                       aria-label={`Remove guardrail ${idx + 1}`}
                       className="rounded-md p-1 text-muted hover:text-crimson disabled:opacity-40"
@@ -373,7 +361,6 @@ export function PlanBuilder({
                     <input
                       id={`gr-resp-${idx}`}
                       type="text"
-                      disabled={isGuest}
                       value={gr.response_action}
                       onChange={(e) => updateGuardrail(idx, { response_action: e.target.value })}
                       placeholder="Cancel low-priority recurring syncs for two weeks."
