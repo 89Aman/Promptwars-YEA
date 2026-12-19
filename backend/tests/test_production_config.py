@@ -54,6 +54,7 @@ async def test_api_v1_health_returns_runtime_capabilities(tmp_path: Path) -> Non
     db_file = tmp_path / "test_health.db"
     app = create_app(
         Settings(
+            environment="test",
             database_url=f"sqlite+aiosqlite:///{db_file.as_posix()}",
             ai_mock_mode=True,
             cookie_secure=False,
@@ -69,8 +70,42 @@ async def test_api_v1_health_returns_runtime_capabilities(tmp_path: Path) -> Non
     ):
         resp = await client.get("/api/v1/health")
         assert resp.status_code == 200
+        assert "content-security-policy" in resp.headers
+        assert resp.headers.get("permissions-policy") == "camera=(), microphone=(), geolocation=()"
+        assert "strict-transport-security" not in resp.headers
         body = resp.json()
         assert body["status"] == "ok"
         assert body["database"] == "sqlite"
         assert isinstance(body["object_storage"], bool)
         assert isinstance(body["neon_auth"], bool)
+
+
+async def test_hsts_and_gzip_headers(tmp_path: Path) -> None:
+    """HSTS is set when cookie_secure=True and GZipMiddleware compresses large JSON payloads."""
+    db_file = tmp_path / "test_headers.db"
+    app = create_app(
+        Settings(
+            environment="test",
+            database_url=f"sqlite+aiosqlite:///{db_file.as_posix()}",
+            ai_mock_mode=True,
+            cookie_secure=True,
+            session_secret="test-secret-for-hsts-gzip-32bytes!!!",
+        )
+    )
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client,
+    ):
+        resp = await client.get("/openapi.json", headers={"Accept-Encoding": "gzip"})
+        assert resp.status_code == 200
+        assert resp.headers.get("content-encoding") == "gzip"
+        assert (
+            resp.headers.get("strict-transport-security")
+            == "max-age=31536000; includeSubDomains"
+        )
+        assert "content-security-policy" in resp.headers
+        assert "permissions-policy" in resp.headers

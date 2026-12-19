@@ -1,5 +1,6 @@
 """Workspace management and state retrieval routes."""
 
+import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, status
@@ -74,14 +75,23 @@ async def get_workspace_state(
 ) -> WorkspaceStateResponse:
     """Return full workspace state including files, events, coverage, insights, and history."""
     workspace = await get_owned_workspace(workspace_id, user, repo)
-    files = await repo.list_files(workspace.id)
-    events = await repo.list_events(workspace.id)
+    async with asyncio.TaskGroup() as tg:
+        files_task = tg.create_task(repo.list_files(workspace.id))
+        events_task = tg.create_task(repo.list_events(workspace.id))
+        insights_task = tg.create_task(repo.list_insights(workspace.id))
+        overrides_task = tg.create_task(repo.list_overrides(workspace.id))
+        qa_task = tg.create_task(repo.list_qa_messages(workspace.id))
+        plan_task = tg.create_task(repo.get_latest_plan(workspace.id))
+        stories_task = tg.create_task(repo.list_stories(workspace.id))
+
+    files = files_task.result()
+    events = events_task.result()
+    insights = insights_task.result()
+    overrides = overrides_task.result()
+    qa_messages = qa_task.result()
+    plan = plan_task.result()
+    stories = stories_task.result()
     coverage = build_coverage_report(workspace.id, workspace.year, events)
-    insights = await repo.list_insights(workspace.id)
-    overrides = await repo.list_overrides(workspace.id)
-    qa_messages = await repo.list_qa_messages(workspace.id)
-    plan = await repo.get_latest_plan(workspace.id)
-    stories = await repo.list_stories(workspace.id)
 
     return WorkspaceStateResponse(
         workspace=workspace,

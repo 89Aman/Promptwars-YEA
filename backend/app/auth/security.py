@@ -5,22 +5,45 @@ import hmac
 import secrets
 
 PBKDF2_ALGORITHM = "sha256"
-PBKDF2_ITERATIONS = 310_000
+DEFAULT_PBKDF2_ITERATIONS = 310_000
+TEST_PBKDF2_ITERATIONS = 10_000
+PBKDF2_ITERATIONS = DEFAULT_PBKDF2_ITERATIONS
 SALT_BYTES = 16
 TOKEN_BYTES = 32
 HASH_PREFIX = f"pbkdf2_{PBKDF2_ALGORITHM}"
 
+_dummy_hash_cache: dict[int, str] = {}
 
-def hash_password(password: str) -> str:
+
+def set_pbkdf2_iterations(iterations: int) -> None:
+    """Configure PBKDF2 iteration count (use TEST_PBKDF2_ITERATIONS in tests only)."""
+    global PBKDF2_ITERATIONS
+    if iterations <= 0:
+        raise ValueError("PBKDF2 iteration count must be positive.")
+    PBKDF2_ITERATIONS = iterations
+
+
+def hash_password(password: str, *, iterations: int | None = None) -> str:
     """Hash a plaintext password with a random salt using PBKDF2-SHA256."""
+    effective_iterations = iterations if iterations is not None else PBKDF2_ITERATIONS
     salt = secrets.token_bytes(SALT_BYTES)
     derived = hashlib.pbkdf2_hmac(
         PBKDF2_ALGORITHM,
         password.encode("utf-8"),
         salt,
-        PBKDF2_ITERATIONS,
+        effective_iterations,
     )
-    return f"{HASH_PREFIX}${PBKDF2_ITERATIONS}${salt.hex()}${derived.hex()}"
+    return f"{HASH_PREFIX}${effective_iterations}${salt.hex()}${derived.hex()}"
+
+
+def get_dummy_password_hash() -> str:
+    """Return a cached dummy PBKDF2 hash matching active iterations for timing equalization."""
+    iters = PBKDF2_ITERATIONS
+    cached = _dummy_hash_cache.get(iters)
+    if cached is None:
+        cached = hash_password("dummy-timing-equalizer-not-a-real-password", iterations=iters)
+        _dummy_hash_cache[iters] = cached
+    return cached
 
 
 def verify_password(password: str, stored_hash: str) -> bool:

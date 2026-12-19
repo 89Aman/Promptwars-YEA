@@ -134,6 +134,8 @@ class PostgresRepository:
                 min_size=1,
                 max_size=10,
                 statement_cache_size=0,
+                command_timeout=30.0,
+                max_inactive_connection_lifetime=300.0,
             )
         return self._pool
 

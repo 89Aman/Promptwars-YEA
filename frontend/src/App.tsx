@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   BarChart3,
@@ -29,12 +29,27 @@ import type {
 } from "./types";
 import { LoginScreen } from "./components/LoginScreen";
 import { IngestPanel } from "./components/IngestPanel";
-import { TimelineHeatmap } from "./components/TimelineHeatmap";
 import { InsightsView } from "./components/InsightCard";
-import { QAChat } from "./components/QAChat";
-import { PlanBuilder } from "./components/PlanBuilder";
-import { StoryStudio } from "./components/StoryStudio";
 import { EvidenceDrawer } from "./components/EvidenceDrawer";
+
+const TimelineHeatmap = lazy(() =>
+  import("./components/TimelineHeatmap").then((m) => ({ default: m.TimelineHeatmap })),
+);
+const QAChat = lazy(() =>
+  import("./components/QAChat").then((m) => ({ default: m.QAChat })),
+);
+const PlanBuilder = lazy(() =>
+  import("./components/PlanBuilder").then((m) => ({ default: m.PlanBuilder })),
+);
+const StoryStudio = lazy(() =>
+  import("./components/StoryStudio").then((m) => ({ default: m.StoryStudio })),
+);
+
+const STAGE_FALLBACK = (
+  <div role="status" aria-live="polite" className="py-12 text-center text-sm text-slate">
+    Loading view...
+  </div>
+);
 
 const STAGES: Array<{ id: StageId; label: string; shortLabel: string; icon: typeof FolderUp }> = [
   { id: "ingest", label: "Ingest & Privacy", shortLabel: "Ingest", icon: FolderUp },
@@ -676,10 +691,12 @@ export default function App() {
             )}
 
             {stage === "coverage" && (
-              <TimelineHeatmap
-                coverage={wsState.coverage}
-                onContinueToInsights={() => setStage("insights")}
-              />
+              <Suspense fallback={STAGE_FALLBACK}>
+                <TimelineHeatmap
+                  coverage={wsState.coverage}
+                  onContinueToInsights={() => setStage("insights")}
+                />
+              </Suspense>
             )}
 
             {stage === "insights" && (
@@ -752,36 +769,40 @@ export default function App() {
                 </div>
 
                 <div className="mx-auto max-w-3xl">
-                  {qaPlanTab === "qa" ? (
-                    <QAChat
-                      workspaceId={wsState.workspace.id}
-                      messages={wsState.qa_messages}
-                      eventsByShortId={eventsByShortId}
-                      onMessageCommitted={handleMessageCommitted}
-                      onInspectEvent={handleInspectEvent}
-                    />
-                  ) : (
-                    <PlanBuilder
-                      plan={wsState.plan}
-                      targetYearDefault={wsState.workspace.year + 1}
-                      insights={wsState.insights}
-                      busy={busy}
-                      onGeneratePlan={handleGeneratePlan}
-                      onSavePlan={handleSavePlan}
-                    />
-                  )}
+                  <Suspense fallback={STAGE_FALLBACK}>
+                    {qaPlanTab === "qa" ? (
+                      <QAChat
+                        workspaceId={wsState.workspace.id}
+                        messages={wsState.qa_messages}
+                        eventsByShortId={eventsByShortId}
+                        onMessageCommitted={handleMessageCommitted}
+                        onInspectEvent={handleInspectEvent}
+                      />
+                    ) : (
+                      <PlanBuilder
+                        plan={wsState.plan}
+                        targetYearDefault={wsState.workspace.year + 1}
+                        insights={wsState.insights}
+                        busy={busy}
+                        onGeneratePlan={handleGeneratePlan}
+                        onSavePlan={handleSavePlan}
+                      />
+                    )}
+                  </Suspense>
                 </div>
               </div>
             )}
 
             {stage === "story" && (
-              <StoryStudio
-                stories={wsState.stories}
-                privateEventCount={privateCount}
-                privateKeywordCount={keywordCount}
-                busy={busy}
-                onGenerateStory={handleGenerateStory}
-              />
+              <Suspense fallback={STAGE_FALLBACK}>
+                <StoryStudio
+                  stories={wsState.stories}
+                  privateEventCount={privateCount}
+                  privateKeywordCount={keywordCount}
+                  busy={busy}
+                  onGenerateStory={handleGenerateStory}
+                />
+              </Suspense>
             )}
           </div>
         )}

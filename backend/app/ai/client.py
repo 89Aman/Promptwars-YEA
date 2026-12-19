@@ -80,10 +80,12 @@ class VertexGeminiClient:
         settings: Settings,
         max_attempts: int = 3,
         base_backoff_seconds: float = 0.5,
+        request_timeout_seconds: float = 60.0,
     ) -> None:
         self._settings = settings
         self._max_attempts = max(1, max_attempts)
         self._base_backoff_seconds = base_backoff_seconds
+        self._request_timeout_seconds = max(0.1, request_timeout_seconds)
         self._client: Any | None = None
 
     def _get_client(self) -> Any:
@@ -111,16 +113,23 @@ class VertexGeminiClient:
             response_mime_type="application/json",
             response_schema=schema,
             temperature=0.2,
+            max_output_tokens=4096,
+            thinking_config=types.ThinkingConfig(
+                thinking_level=types.ThinkingLevel.LOW,
+            ),
         )
         client = self._get_client()
 
         last_exc: Exception | None = None
         for attempt in range(self._max_attempts):
             try:
-                response = await client.aio.models.generate_content(
-                    model=model_id,
-                    contents=user_prompt,
-                    config=config,
+                response = await asyncio.wait_for(
+                    client.aio.models.generate_content(
+                        model=model_id,
+                        contents=user_prompt,
+                        config=config,
+                    ),
+                    timeout=self._request_timeout_seconds,
                 )
                 parsed = getattr(response, "parsed", None)
                 if isinstance(parsed, schema):
@@ -149,16 +158,20 @@ class VertexGeminiClient:
         config = types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=0.4,
+            max_output_tokens=4096,
         )
         client = self._get_client()
 
         last_exc: Exception | None = None
         for attempt in range(self._max_attempts):
             try:
-                response = await client.aio.models.generate_content(
-                    model=model_id,
-                    contents=user_prompt,
-                    config=config,
+                response = await asyncio.wait_for(
+                    client.aio.models.generate_content(
+                        model=model_id,
+                        contents=user_prompt,
+                        config=config,
+                    ),
+                    timeout=self._request_timeout_seconds,
                 )
                 return str(getattr(response, "text", "") or "")
             except Exception as exc:
@@ -181,6 +194,7 @@ class VertexGeminiClient:
         config = types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=0.3,
+            max_output_tokens=1536,
         )
         client = self._get_client()
 

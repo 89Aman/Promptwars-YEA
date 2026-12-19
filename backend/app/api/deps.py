@@ -3,7 +3,7 @@
 import contextlib
 import ipaddress
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from typing import Annotated
 
@@ -20,20 +20,46 @@ SESSION_COOKIE_NAME = "yir_session"
 
 
 class SlidingWindowRateLimiter:
-    """In-memory sliding-window IP rate limiter."""
+    """Bounded in-memory sliding-window IP rate limiter."""
 
-    def __init__(self, max_requests: int = 120, window_seconds: int = 60) -> None:
+    def __init__(
+        self,
+        max_requests: int = 120,
+        window_seconds: int = 60,
+        max_keys: int = 10_000,
+    ) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self.max_keys = max_keys
+        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
+
+    def _prune_expired(self, cutoff: float) -> None:
+        empty_keys: list[str] = []
+        for key, bucket in self._hits.items():
+            while bucket and bucket[0] < cutoff:
+                bucket.popleft()
+            if not bucket:
+                empty_keys.append(key)
+        for key in empty_keys:
+            self._hits.pop(key, None)
 
     def check(self, client_key: str) -> None:
         """Raise HTTP 429 if client_key exceeded max_requests in window_seconds."""
         now = time.monotonic()
         cutoff = now - self.window_seconds
-        bucket = self._hits[client_key]
-        while bucket and bucket[0] < cutoff:
-            bucket.popleft()
+        bucket = self._hits.get(client_key)
+        if bucket is not None:
+            while bucket and bucket[0] < cutoff:
+                bucket.popleft()
+            self._hits.move_to_end(client_key)
+        else:
+            if len(self._hits) >= self.max_keys:
+                self._prune_expired(cutoff)
+            while len(self._hits) >= self.max_keys:
+                self._hits.popitem(last=False)
+            bucket = deque()
+            self._hits[client_key] = bucket
+
         if len(bucket) >= self.max_requests:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,

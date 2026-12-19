@@ -3,13 +3,14 @@
 import asyncio
 import contextlib
 import hashlib
+import re
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.analytics.profiler import build_coverage_report
@@ -20,6 +21,7 @@ from app.api.deps import (
     RepoDep,
     SettingsDep,
     get_owned_workspace,
+    rate_limit_dependency,
 )
 from app.models.auth import WorkspaceSummary
 from app.models.timeline import (
@@ -34,8 +36,15 @@ from app.parsers.base import parse_file_bytes
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["ingest"])
 
+_upload_rate_limit = rate_limit_dependency(max_requests=30, window_seconds=60)
 _ALLOWED_EXTENSIONS: set[str] = {".csv", ".ics", ".md", ".txt", ".json"}
 _READ_CHUNK_BYTES = 64 * 1024
+
+
+def _sanitize_s3_filename(raw_filename: str) -> str:
+    """Restrict S3 key filename segment to safe characters and bounded length."""
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", raw_filename)[:120].strip("._")
+    return cleaned or "upload"
 
 
 class UploadFileResponse(BaseModel):
@@ -151,7 +160,12 @@ async def _safe_delete_object(object_store: ObjectStoreDep, key: str) -> None:
         await object_store.delete_object(key)
 
 
-@router.post("/files", response_model=UploadFileResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/files",
+    response_model=UploadFileResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_upload_rate_limit)],
+)
 async def upload_file(
     workspace_id: str,
     user: NonGuestUserDep,
@@ -226,7 +240,8 @@ async def upload_file(
     object_key: str | None = None
     if object_store.enabled:
         t_storage = time.perf_counter()
-        key = f"workspaces/{workspace.id}/files/{file_id}/{raw_filename}"
+        safe_name = _sanitize_s3_filename(raw_filename)
+        key = f"workspaces/{workspace.id}/files/{file_id}/{safe_name}"
         content_type = file.content_type or "application/octet-stream"
         try:
             object_key = await object_store.upload_bytes(key, data, content_type=content_type)
@@ -300,6 +315,7 @@ async def upload_file(
     "/files/batch",
     response_model=BatchUploadResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_upload_rate_limit)],
 )
 async def upload_files_batch(
     workspace_id: str,
@@ -441,7 +457,8 @@ async def upload_files_batch(
         if not object_store.enabled:
             return
         async with semaphore:
-            key = f"workspaces/{workspace.id}/files/{item.file_id}/{item.filename}"
+            safe_name = _sanitize_s3_filename(item.filename)
+            key = f"workspaces/{workspace.id}/files/{item.file_id}/{safe_name}"
             try:
                 item.object_key = await object_store.upload_bytes(
                     key,

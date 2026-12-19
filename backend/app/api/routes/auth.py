@@ -15,6 +15,7 @@ from app.api.deps import (
 from app.auth.neon_auth import verify_neon_jwt
 from app.auth.security import (
     generate_session_token,
+    get_dummy_password_hash,
     hash_password,
     hash_session_token,
     verify_password,
@@ -178,6 +179,8 @@ async def login(
     email = payload.email.strip().lower()
     auth_row = await repo.get_user_auth_by_email(email)
     if auth_row is None:
+        # Equalize password-verification timing to avoid email enumeration.
+        verify_password(payload.password, get_dummy_password_hash())
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",

@@ -54,6 +54,7 @@ def _make_settings(
 ) -> Settings:
     db_file = tmp_path / "test_security.db"
     return Settings(
+        environment="test",
         database_url=f"sqlite+aiosqlite:///{db_file.as_posix()}",
         ai_mock_mode=True,
         cookie_secure=False,
@@ -323,6 +324,49 @@ async def test_csrf_origin_middleware_blocks_untrusted_cookie_mutations(
             headers={"Origin": "http://localhost:5173"},
         )
         assert ok_patch.status_code == 200
+
+        sec_fetch_patch = await client.patch(
+            f"/api/v1/workspaces/{ws_id}/privacy",
+            json={"private_keywords": ["secret"]},
+            headers={"Sec-Fetch-Site": "cross-site"},
+        )
+        assert sec_fetch_patch.status_code == 403
+
+        referer_patch = await client.patch(
+            f"/api/v1/workspaces/{ws_id}/privacy",
+            json={"private_keywords": ["secret"]},
+            headers={"Referer": "https://evil.example/phish"},
+        )
+        assert referer_patch.status_code == 403
+
+
+def test_rate_limiter_bounds_memory_with_lru_eviction() -> None:
+    """SlidingWindowRateLimiter evicts oldest key when exceeding max_keys."""
+    from app.api.deps import SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=60, max_keys=3)
+    limiter.check("ip-1")
+    limiter.check("ip-2")
+    limiter.check("ip-3")
+    assert len(limiter._hits) == 3
+
+    limiter.check("ip-4")
+    assert len(limiter._hits) == 3
+    assert "ip-1" not in limiter._hits
+    assert list(limiter._hits.keys()) == ["ip-2", "ip-3", "ip-4"]
+
+
+def test_sanitize_s3_filename_strips_unsafe_characters() -> None:
+    """_sanitize_s3_filename produces a safe ASCII filename for S3 object keys."""
+    from app.api.routes.ingest import _sanitize_s3_filename
+
+    cleaned = _sanitize_s3_filename("my report (final)!.csv")
+    assert " " not in cleaned
+    assert "(" not in cleaned
+    assert ")" not in cleaned
+    assert "!" not in cleaned
+    assert cleaned.endswith(".csv")
+    assert _sanitize_s3_filename("../../etc/passwd") != "../../etc/passwd"
 
 
 async def test_concurrent_duplicate_registration_is_atomic(security_app: FastAPI) -> None:
