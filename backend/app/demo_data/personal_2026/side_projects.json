@@ -1,0 +1,112 @@
+{
+  "projects": [
+    {
+      "date": "2026-01-15",
+      "title": "CLI Habit Tracker v1.0",
+      "description": "Shipped initial local-first CLI tracker with SQLite export and weekly streak summary.",
+      "tags": ["side-project", "python", "shipping"],
+      "hours_spent": 11.5,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-02-14",
+      "title": "Markdown Note Search Prototype",
+      "description": "Built pure-Python BM25 search prototype over personal notes; stalled briefly when Helios scope expanded.",
+      "tags": ["side-project", "search", "bm25"],
+      "hours_spent": 8.0,
+      "status": "paused",
+      "is_private": false
+    },
+    {
+      "date": "2026-03-20",
+      "title": "Helios Retail Migration Scripts",
+      "description": "Heavy freelance sprint squeezing out all personal side-project coding hours during March crunch.",
+      "tags": ["freelance", "helios", "burnout"],
+      "hours_spent": 26.0,
+      "status": "delayed",
+      "is_private": false
+    },
+    {
+      "date": "2026-04-11",
+      "title": "Parser Benchmark Blog Post",
+      "description": "Published benchmark comparing streaming CSV and ICS parsers during a meeting-free Friday block.",
+      "tags": ["writing", "side-project", "focus"],
+      "hours_spent": 6.5,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-05-15",
+      "title": "Helios Dashboard Redesign Push",
+      "description": "Unplanned client redesign absorbed 18 extra hours and triggered burnout warning signs.",
+      "tags": ["freelance", "helios", "scope-creep"],
+      "hours_spent": 18.0,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-06-19",
+      "title": "Post-Helios Portfolio Cleanup",
+      "description": "Wrapped final Helios handoff and freed 12+ hours/week for focused product engineering.",
+      "tags": ["turning-point", "helios", "focus"],
+      "hours_spent": 9.0,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-07-18",
+      "title": "Personal Finance Aggregator v0.2",
+      "description": "Added CSV formula sanitization and monthly spend anomaly charts.",
+      "tags": ["side-project", "security", "shipping"],
+      "hours_spent": 10.0,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-09-16",
+      "title": "Reading Log Web UI",
+      "description": "Built a minimal reading tracker to make the 2026 book goal visible alongside calendar hours.",
+      "tags": ["side-project", "reading", "focus"],
+      "hours_spent": 7.5,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-10-19",
+      "title": "Advisory Sprint API Audit",
+      "description": "Short high-pressure advisory engagement overlapped with recurring syncs, halting hobby work.",
+      "tags": ["advisory", "burnout", "meetings"],
+      "hours_spent": 19.5,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-10-29",
+      "title": "Compensation Benchmark Sheet",
+      "description": "[PRIVATE] Finalized salary negotiation numbers and equity comparison workbook before signing offer.",
+      "tags": ["private", "salary", "career"],
+      "hours_spent": 3.0,
+      "status": "completed",
+      "is_private": true
+    },
+    {
+      "date": "2026-11-18",
+      "title": "Meeting Guardrail Script",
+      "description": "Wrote a calendar parser script that flags any week crossing 16 meeting hours.",
+      "tags": ["side-project", "guardrails", "automation"],
+      "hours_spent": 5.5,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-12-12",
+      "title": "2027 Annual Systems Template",
+      "description": "Drafted next-year planning template linking habits directly to meeting caps and meal prep.",
+      "tags": ["planning", "reflection", "guardrails"],
+      "hours_spent": 4.0,
+      "status": "completed",
+      "is_private": false
+    }
+  ]
+}

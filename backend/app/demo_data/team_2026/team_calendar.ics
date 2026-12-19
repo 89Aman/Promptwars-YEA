@@ -1,0 +1,143 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//YearInReview Demo//Team 2026//EN
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+UID:t-2026-01-20@demo
+DTSTART:20260120T100000Z
+DTEND:20260120T130000Z
+SUMMARY:Sprint 1 Planning & Scope Review
+DESCRIPTION:Aligned Q1 platform milestones and initial ticket estimates.
+CATEGORIES:meetings,planning
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-02-17@demo
+DTSTART:20260217T100000Z
+DTEND:20260217T140000Z
+SUMMARY:Mid-Sprint Scope Negotiation Sync
+DESCRIPTION:Four urgent stakeholder additions requested during sprint execution.
+CATEGORIES:meetings,scope-creep
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-03-18@demo
+DTSTART:20260318T093000Z
+DTEND:20260318T140000Z
+SUMMARY:Pre-Release Readiness War Room
+DESCRIPTION:Expanded QA checklist triage and cross-team dependency sync.
+CATEGORIES:meetings,release,scope-creep
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-04-13@demo
+DTSTART:20260413T090000Z
+DTEND:20260413T160000Z
+SUMMARY:Release v4.2 Incident Postmortem & Hotfix Calls
+DESCRIPTION:Seven hours of stacked incident bridge and recovery planning meetings.
+CATEGORIES:meetings,burnout,release
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-04-14@demo
+DTSTART:20260414T093000Z
+DTEND:20260414T153000Z
+SUMMARY:April On-Call Burnout Triage & Stabilization
+DESCRIPTION:Continued war-room sessions following weekend rollback.
+CATEGORIES:meetings,burnout,incidents
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-04-30@demo
+DTSTART:20260430T150000Z
+DTEND:20260430T163000Z
+SUMMARY:[PRIVATE] Leadership Compensation Review
+DESCRIPTION:Confidential equity refresh and salary band calibration. #private #compensation
+CATEGORIES:hr,compensation
+CLASS:PRIVATE
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-05-14@demo
+DTSTART:20260514T100000Z
+DTEND:20260514T120000Z
+SUMMARY:WIP Limit Check-in & Retro
+DESCRIPTION:Streamlined weekly sync after canceling redundant status meeting.
+CATEGORIES:meetings,focus
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-06-16@demo
+DTSTART:20260616T100000Z
+DTEND:20260616T123000Z
+SUMMARY:Q2 Delivery Review
+DESCRIPTION:Strong sprint predictability review before Q3 migration push.
+CATEGORIES:meetings,delivery
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-07-15@demo
+DTSTART:20260715T100000Z
+DTEND:20260715T123000Z
+SUMMARY:Q3 Auth Upgrade Sync
+DESCRIPTION:Technical rollout coordination without formal sprint retro.
+CATEGORIES:meetings,q3
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-08-20@demo
+DTSTART:20260820T140000Z
+DTEND:20260820T163000Z
+SUMMARY:Pool Latency Review
+DESCRIPTION:Short incident follow-up after August SEV-2 patch.
+CATEGORIES:meetings,incidents,q3
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-09-10@demo
+DTSTART:20260910T160000Z
+DTEND:20260910T170000Z
+SUMMARY:PIP & Performance Calibration Session
+DESCRIPTION:Confidential HR discussion regarding staffing plan. private: true
+CATEGORIES:hr,private
+CLASS:PRIVATE
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-09-21@demo
+DTSTART:20260921T100000Z
+DTEND:20260921T123000Z
+SUMMARY:Read Replica Cutover Sync
+DESCRIPTION:Coordinated Q3 infra launch window.
+CATEGORIES:meetings,infra,q3
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-10-15@demo
+DTSTART:20261015T100000Z
+DTEND:20261015T140000Z
+SUMMARY:Q4 Partner Scope Alignment
+DESCRIPTION:Six unscheduled partner requests reviewed ahead of November launch.
+CATEGORIES:meetings,scope-creep
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-11-09@demo
+DTSTART:20261109T090000Z
+DTEND:20261109T163000Z
+SUMMARY:November Release-Week SEV-1 Bridge
+DESCRIPTION:All-day incident bridge for auth cache outage during launch week.
+CATEGORIES:meetings,burnout,release
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-11-10@demo
+DTSTART:20261110T090000Z
+DTEND:20261110T153000Z
+SUMMARY:Launch Hotfix & Exec Escalation Stack
+DESCRIPTION:Six and a half hours of release stabilization calls.
+CATEGORIES:meetings,burnout,release
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-11-11@demo
+DTSTART:20261111T100000Z
+DTEND:20261111T160000Z
+SUMMARY:Webhook Storm Postmortem Prep
+DESCRIPTION:Overlapping SEV-1 review meetings pushing week over 20 hours.
+CATEGORIES:meetings,burnout,incidents
+END:VEVENT
+BEGIN:VEVENT
+UID:t-2026-12-07@demo
+DTSTART:20261207T100000Z
+DTEND:20261207T120000Z
+SUMMARY:December Patch Freeze Review
+DESCRIPTION:Verified calm release under the new 5-day scope freeze guardrail.
+CATEGORIES:meetings,guardrails
+END:VEVENT
+END:VCALENDAR

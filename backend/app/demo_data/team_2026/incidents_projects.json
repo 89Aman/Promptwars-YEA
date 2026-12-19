@@ -1,0 +1,138 @@
+{
+  "incidents": [
+    {
+      "date": "2026-01-29",
+      "title": "Dashboard Export Timeout (SEV-3)",
+      "description": "Added unestimated bulk CSV export mid-sprint, triggering minor worker timeouts.",
+      "tags": ["incident", "scope-creep", "export"],
+      "mttr_mins": 45,
+      "severity": "SEV-3",
+      "is_private": false
+    },
+    {
+      "date": "2026-02-24",
+      "title": "Mid-Sprint Billing Schema Change",
+      "description": "Stakeholder requested invoice metadata fields after sprint freeze, delaying billing rollout by 4 days.",
+      "tags": ["scope-creep", "billing", "delay"],
+      "scope_changes": 4,
+      "severity": "SEV-3",
+      "is_private": false
+    },
+    {
+      "date": "2026-03-25",
+      "title": "Staging Queue Saturation (SEV-2)",
+      "description": "Expanded QA checklist triggered overlapping load runs before v4.2 code freeze.",
+      "tags": ["incident", "release", "qa"],
+      "mttr_mins": 110,
+      "severity": "SEV-2",
+      "is_private": false
+    },
+    {
+      "date": "2026-04-12",
+      "title": "Release v4.2 Rollback & Weekend Triage (SEV-1)",
+      "description": "Database index lock caused 5xx spikes during Sunday release cutover; 4 engineers paged overnight.",
+      "tags": ["incident", "burnout", "release"],
+      "mttr_mins": 215,
+      "severity": "SEV-1",
+      "is_private": false
+    },
+    {
+      "date": "2026-04-15",
+      "title": "Post-Release Alert Fatigue Surge (SEV-2)",
+      "description": "Follow-up misconfigured threshold paged on-call 14 times across two nights.",
+      "tags": ["incident", "burnout", "on-call"],
+      "mttr_mins": 85,
+      "severity": "SEV-2",
+      "is_private": false
+    },
+    {
+      "date": "2026-05-20",
+      "title": "Automated Smoke Suite Rollout",
+      "description": "Platform team deployed deterministic CI smoke checks reducing release regressions.",
+      "tags": ["project", "automation", "recovery"],
+      "story_points": 13,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-06-18",
+      "title": "Zero-Downtime Migration Dry Run",
+      "description": "Completed full dry run ahead of Q3 database upgrade without weekend pages.",
+      "tags": ["project", "migration", "delivery"],
+      "story_points": 21,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-07-14",
+      "title": "Q3 Auth Token Upgrade Milestone",
+      "description": "Rolled out rotating session tokens across staging; no retro entry captured for this cycle.",
+      "tags": ["project", "security", "q3"],
+      "story_points": 13,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-08-19",
+      "title": "Cache Latency Patch (SEV-2)",
+      "description": "Transient latency spike resolved by tuning connection pool timeouts.",
+      "tags": ["incident", "performance", "q3"],
+      "mttr_mins": 65,
+      "severity": "SEV-2",
+      "is_private": false
+    },
+    {
+      "date": "2026-09-10",
+      "title": "Q3 Compensation & Bonus Pool Sheet",
+      "description": "[PRIVATE] Confidential Q3 bonus calibration and promotion band proposal for HR committee.",
+      "tags": ["private", "compensation", "hr"],
+      "severity": "internal",
+      "is_private": true
+    },
+    {
+      "date": "2026-09-22",
+      "title": "Q3 Multi-Region Read Replica Cutover",
+      "description": "Enabled read replicas ahead of Q4 traffic peak with minimal downtime.",
+      "tags": ["project", "infra", "q3"],
+      "story_points": 21,
+      "status": "completed",
+      "is_private": false
+    },
+    {
+      "date": "2026-10-14",
+      "title": "Q4 Scope Expansion Audit",
+      "description": "Found 6 unplanned partner integration tasks added to Q4 release roadmap without headcount adjustment.",
+      "tags": ["scope-creep", "planning", "q4"],
+      "scope_changes": 6,
+      "severity": "SEV-3",
+      "is_private": false
+    },
+    {
+      "date": "2026-11-09",
+      "title": "Q4 Auth Cache Regression Outage (SEV-1)",
+      "description": "Release-week outage forced late-night hotfix marathon and delayed launch marketing.",
+      "tags": ["incident", "burnout", "release"],
+      "mttr_mins": 260,
+      "severity": "SEV-1",
+      "is_private": false
+    },
+    {
+      "date": "2026-11-11",
+      "title": "Webhook Retry Storm (SEV-1)",
+      "description": "Second SEV-1 inside 48 hours compounded release-week fatigue across platform and SRE.",
+      "tags": ["incident", "burnout", "release"],
+      "mttr_mins": 175,
+      "severity": "SEV-1",
+      "is_private": false
+    },
+    {
+      "date": "2026-12-08",
+      "title": "Pre-Release Scope Freeze Enforcement",
+      "description": "First release shipped under 5-day scope freeze completed cleanly with zero SEV-1/SEV-2 pages.",
+      "tags": ["project", "guardrails", "release"],
+      "story_points": 8,
+      "status": "completed",
+      "is_private": false
+    }
+  ]
+}

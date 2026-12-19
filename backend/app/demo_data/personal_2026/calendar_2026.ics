@@ -1,0 +1,319 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//YearInReview Demo//Personal 2026//EN
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+UID:p-2026-01-06@demo
+DTSTART:20260106T093000Z
+DTEND:20260106T120000Z
+SUMMARY:Weekly Cross-Team Alignment Sync
+DESCRIPTION:Low-priority recurring status round-robin across three adjacent teams.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-01-13@demo
+DTSTART:20260113T140000Z
+DTEND:20260113T170000Z
+SUMMARY:Product Backlog Optional Sync
+DESCRIPTION:Recurring check-in where most items could be async updates.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-01-20@demo
+DTSTART:20260120T100000Z
+DTEND:20260120T140000Z
+SUMMARY:Planning Workshop & Status Check-in
+DESCRIPTION:Morning alignment plus recurring vendor catch-up blocks.
+CATEGORIES:meetings,recurring
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-01-22@demo
+DTSTART:20260122T150000Z
+DTEND:20260122T193000Z
+SUMMARY:Design Office Hours & Stakeholder Sync
+DESCRIPTION:Open office hours plus optional discovery readouts totaling 4.5 hours.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-02-04@demo
+DTSTART:20260204T090000Z
+DTEND:20260204T130000Z
+SUMMARY:Helios Retail Discovery & Weekly Sync
+DESCRIPTION:Scope review and recurring check-in with Helios Retail stakeholders.
+CATEGORIES:meetings,client,helios
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-02-11@demo
+DTSTART:20260211T130000Z
+DTEND:20260211T173000Z
+SUMMARY:Recurring Status Roundtables
+DESCRIPTION:Back-to-back low-priority sync meetings covering Q1 milestones.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-02-19@demo
+DTSTART:20260219T080000Z
+DTEND:20260219T093000Z
+SUMMARY:[PRIVATE] Medical Appointment - Cardiology Follow-up
+DESCRIPTION:Routine annual labs and consultation. #private #medical
+CATEGORIES:medical,personal
+CLASS:PRIVATE
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-02-24@demo
+DTSTART:20260224T100000Z
+DTEND:20260224T143000Z
+SUMMARY:Cross-Team Sync & Helios Check-in
+DESCRIPTION:Four and a half hours of overlapping status meetings.
+CATEGORIES:meetings,recurring,helios
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-03-03@demo
+DTSTART:20260303T090000Z
+DTEND:20260303T150000Z
+SUMMARY:Back-to-Back Helios Retail & Internal Syncs
+DESCRIPTION:Six straight hours of video calls leaving zero deep-work time.
+CATEGORIES:meetings,burnout,helios
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-03-09@demo
+DTSTART:20260309T090000Z
+DTEND:20260309T153000Z
+SUMMARY:Monday Alignment Marathon
+DESCRIPTION:Recurring leadership syncs, roadmap check-in, and Helios triage.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-03-10@demo
+DTSTART:20260310T100000Z
+DTEND:20260310T160000Z
+SUMMARY:Tuesday Status Sync Stack
+DESCRIPTION:Six hours of optional office hours and cross-team sync blocks.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-03-11@demo
+DTSTART:20260311T093000Z
+DTEND:20260311T153000Z
+SUMMARY:Wednesday Helios Retail Scope Escalation
+DESCRIPTION:Urgent revisions call, QA review, and stakeholder alignment.
+CATEGORIES:meetings,burnout,helios
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-03-12@demo
+DTSTART:20260312T130000Z
+DTEND:20260312T170000Z
+SUMMARY:Thursday Recurring Partner Syncs
+DESCRIPTION:Vendor updates and low-priority roadmap catch-ups.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-03-18@demo
+DTSTART:20260318T100000Z
+DTEND:20260318T150000Z
+SUMMARY:Mid-March Sprint & Client Check-ins
+DESCRIPTION:Extended status reviews during crunch week.
+CATEGORIES:meetings,burnout
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-04-07@demo
+DTSTART:20260407T093000Z
+DTEND:20260407T140000Z
+SUMMARY:Weekly Alignment & Design Office Hours
+DESCRIPTION:Recurring syncs consuming 4.5 hours of Tuesday morning and afternoon.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-04-14@demo
+DTSTART:20260414T100000Z
+DTEND:20260414T150000Z
+SUMMARY:Cross-Team Sync Series
+DESCRIPTION:Optional updates and quarterly dependency reviews.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-04-21@demo
+DTSTART:20260421T090000Z
+DTEND:20260421T133000Z
+SUMMARY:Optional Stakeholder Check-ins
+DESCRIPTION:Recurring status calls flagged as low leverage.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-04-23@demo
+DTSTART:20260423T140000Z
+DTEND:20260423T183000Z
+SUMMARY:All-Hands Prep & Team Syncs
+DESCRIPTION:Brought weekly low-priority meetings close to 14 hours.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-05-05@demo
+DTSTART:20260505T093000Z
+DTEND:20260505T140000Z
+SUMMARY:Recurring Status & Ops Check-in
+DESCRIPTION:Routine cross-team sync blocks.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-05-07@demo
+DTSTART:20260507T150000Z
+DTEND:20260507T160000Z
+SUMMARY:Salary Negotiation Prep Call
+DESCRIPTION:Confidential compensation band discussion. private: true
+CATEGORIES:career,salary
+CLASS:PRIVATE
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-05-12@demo
+DTSTART:20260512T100000Z
+DTEND:20260512T150000Z
+SUMMARY:Helios Retail Redesign Escalation
+DESCRIPTION:Emergency stakeholder review meeting for unscheduled redesign.
+CATEGORIES:meetings,helios,client
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-05-20@demo
+DTSTART:20260520T090000Z
+DTEND:20260520T133000Z
+SUMMARY:Weekly Syncs & Backlog Triage
+DESCRIPTION:Low-priority recurring check-ins across internal projects.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-06-08@demo
+DTSTART:20260608T110000Z
+DTEND:20260608T120000Z
+SUMMARY:Helios Retail Offboarding Notice Call
+DESCRIPTION:Formalized exit from toxic freelance retainer and scheduled handoff.
+CATEGORIES:turning-point,helios,client
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-06-16@demo
+DTSTART:20260616T100000Z
+DTEND:20260616T123000Z
+SUMMARY:Helios Final Handoff Session
+DESCRIPTION:Delivered documentation and closed out final repository access.
+CATEGORIES:turning-point,helios,client
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-06-23@demo
+DTSTART:20260623T140000Z
+DTEND:20260623T163000Z
+SUMMARY:Core Team Sync (Streamlined)
+DESCRIPTION:Trimmed meeting load significantly after client exit.
+CATEGORIES:meetings,focus
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-07-08@demo
+DTSTART:20260708T100000Z
+DTEND:20260708T120000Z
+SUMMARY:Weekly Engineering Sync
+DESCRIPTION:Focused 2-hour planning check-in.
+CATEGORIES:meetings,focus
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-07-22@demo
+DTSTART:20260722T140000Z
+DTEND:20260722T160000Z
+SUMMARY:Q3 Roadmap Alignment
+DESCRIPTION:Streamlined mid-summer review.
+CATEGORIES:meetings,planning
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-09-09@demo
+DTSTART:20260909T100000Z
+DTEND:20260909T123000Z
+SUMMARY:Fall Kickoff Alignment
+DESCRIPTION:Back from August break with lighter meeting cadence.
+CATEGORIES:meetings,planning
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-09-21@demo
+DTSTART:20260921T130000Z
+DTEND:20260921T163000Z
+SUMMARY:Recurring Sync Creep Warning
+DESCRIPTION:New optional design office hours added back onto calendar.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-10-06@demo
+DTSTART:20261006T090000Z
+DTEND:20261006T150000Z
+SUMMARY:October Advisory Sprint Kickoff Calls
+DESCRIPTION:Six hours of stacked kickoff and stakeholder alignment calls.
+CATEGORIES:meetings,burnout,recurring
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-10-12@demo
+DTSTART:20261012T090000Z
+DTEND:20261012T153000Z
+SUMMARY:Monday Executive & Advisory Sync Stack
+DESCRIPTION:Back-to-back calls leaving zero uninterrupted coding blocks.
+CATEGORIES:meetings,burnout
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-10-13@demo
+DTSTART:20261013T093000Z
+DTEND:20261013T153000Z
+SUMMARY:Tuesday Cross-Team Check-ins
+DESCRIPTION:Six hours of recurring status meetings during peak October crunch.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-10-14@demo
+DTSTART:20261014T100000Z
+DTEND:20261014T163000Z
+SUMMARY:Wednesday Design Review & Debugging Calls
+DESCRIPTION:Escalated review sessions running until late afternoon.
+CATEGORIES:meetings,burnout
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-10-15@demo
+DTSTART:20261015T130000Z
+DTEND:20261015T173000Z
+SUMMARY:Thursday Optional Syncs & Partner Updates
+DESCRIPTION:Four and a half hours pushing the week past 23 meeting hours.
+CATEGORIES:meetings,recurring,low-priority
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-10-27@demo
+DTSTART:20261027T100000Z
+DTEND:20261027T140000Z
+SUMMARY:Q4 Launch Readiness Syncs
+DESCRIPTION:High-intensity launch coordination meetings.
+CATEGORIES:meetings,burnout
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-11-10@demo
+DTSTART:20261110T100000Z
+DTEND:20261110T123000Z
+SUMMARY:Pruned Weekly Sync
+DESCRIPTION:Canceled four recurring low-priority syncs after October review.
+CATEGORIES:meetings,guardrails,focus
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-11-19@demo
+DTSTART:20261119T140000Z
+DTEND:20261119T160000Z
+SUMMARY:Architecture Office Hours (Bi-weekly)
+DESCRIPTION:Kept concise and time-boxed.
+CATEGORIES:meetings,focus
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-12-03@demo
+DTSTART:20261203T100000Z
+DTEND:20261203T120000Z
+SUMMARY:Year-End Retrospective Sync
+DESCRIPTION:Reviewed Q4 guardrail metrics and 2027 focus blocks.
+CATEGORIES:meetings,reflection
+END:VEVENT
+BEGIN:VEVENT
+UID:p-2026-12-15@demo
+DTSTART:20261215T140000Z
+DTEND:20261215T153000Z
+SUMMARY:Holiday Handoff Check-in
+DESCRIPTION:Short async-backed wrap-up call before winter break.
+CATEGORIES:meetings,planning
+END:VEVENT
+END:VCALENDAR
