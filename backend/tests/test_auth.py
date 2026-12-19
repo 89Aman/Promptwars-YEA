@@ -1,4 +1,4 @@
-"""Authentication, authorization, guest sandbox, and cross-workspace isolation tests."""
+"""Authentication, registration, and cross-workspace isolation tests."""
 
 from __future__ import annotations
 
@@ -8,20 +8,23 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.auth.test_account import TEST_EVALUATOR_EMAIL, TEST_EVALUATOR_PASSWORD
 from app.config import Settings
 from app.main import create_app
 
-PERSONAL_EMAIL = "evaluator.personal@noventra.local"
-PERSONAL_PASSWORD = "DemoReview!2026"
-TEAM_EMAIL = "evaluator.team@noventra.local"
-TEAM_PASSWORD = "TeamRetro!2026"
+USER_A_EMAIL = "alice@example.com"
+USER_A_PASSWORD = "StrongPassword!123"
+USER_A_NAME = "Alice"
+
+USER_B_EMAIL = "bob@example.com"
+USER_B_PASSWORD = "AnotherPassword!456"
+USER_B_NAME = "Bob"
 
 
 def _make_settings(tmp_path: Path) -> Settings:
     db_file = tmp_path / "test_auth.db"
     return Settings(
         database_url=f"sqlite+aiosqlite:///{db_file.as_posix()}",
-        auth_demo_mode=True,
         cookie_secure=False,
         neon_auth_base_url="",
         neon_auth_jwks_url="",
@@ -34,7 +37,7 @@ def _make_settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
-    """Yield an AsyncClient wired to a fresh app & seeded temp SQLite database."""
+    """Yield an AsyncClient wired to a fresh app & empty temp SQLite database."""
     app = create_app(_make_settings(tmp_path))
     async with (
         app.router.lifespan_context(app),
@@ -46,10 +49,16 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
         yield async_client
 
 
-@pytest.fixture
-def app_instance(tmp_path: Path) -> object:
-    """Provide a fresh app instance for multi-client isolation tests."""
-    return create_app(_make_settings(tmp_path))
+async def _register(
+    client: httpx.AsyncClient,
+    email: str = USER_A_EMAIL,
+    password: str = USER_A_PASSWORD,
+    display_name: str = USER_A_NAME,
+) -> httpx.Response:
+    return await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": password, "display_name": display_name},
+    )
 
 
 async def test_unauthenticated_protected_endpoints_return_401(client: httpx.AsyncClient) -> None:
@@ -70,25 +79,12 @@ async def test_unauthenticated_protected_endpoints_return_401(client: httpx.Asyn
         assert resp.status_code == 401, f"Expected 401 for {method} {path}, got {resp.status_code}"
 
 
-async def test_invalid_password_returns_401(client: httpx.AsyncClient) -> None:
-    """Wrong password must fail login with 401 and not set a session cookie."""
-    resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": PERSONAL_EMAIL, "password": "WrongPassword!123"},
-    )
-    assert resp.status_code == 401
-    assert "yir_session" not in resp.cookies
-
-
-async def test_valid_login_sets_httponly_cookie_and_returns_workspace(
+async def test_register_creates_user_cookie_and_empty_workspace(
     client: httpx.AsyncClient,
 ) -> None:
-    """Valid personal evaluator login sets HttpOnly yir_session cookie and returns demo ws."""
-    resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": PERSONAL_EMAIL, "password": PERSONAL_PASSWORD},
-    )
-    assert resp.status_code == 200
+    """POST /api/v1/auth/register returns 201, HttpOnly cookie, and starter workspace."""
+    resp = await _register(client, email="  Alice@Example.com  ")
+    assert resp.status_code == 201, resp.text
 
     set_cookie = resp.headers.get("set-cookie", "")
     assert "yir_session=" in set_cookie
@@ -96,119 +92,90 @@ async def test_valid_login_sets_httponly_cookie_and_returns_workspace(
     assert "yir_session" in client.cookies
 
     payload = resp.json()
-    assert payload["user"]["email"] == PERSONAL_EMAIL
-    assert payload["user"]["role"] == "evaluator"
-    assert len(payload["workspaces"]) >= 1
-    assert any("personal" in ws["name"].lower() for ws in payload["workspaces"])
+    assert "demo_mode" not in payload
+    assert payload["user"]["email"] == USER_A_EMAIL
+    assert payload["user"]["display_name"] == USER_A_NAME
+    assert payload["user"]["role"] == "member"
+    assert payload["user"]["is_demo_account"] is False
+    assert len(payload["workspaces"]) == 1
+    ws = payload["workspaces"][0]
+    assert ws["name"] == "My 2026 Review"
+    assert ws["workspace_type"] == "personal"
+    assert ws["year"] == 2026
+    assert ws["is_demo"] is False
+    assert ws["event_count"] == 0
 
 
-async def test_auth_me_returns_user_and_demo_mode(client: httpx.AsyncClient) -> None:
-    """GET /api/v1/auth/me reflects authenticated user and demo_mode=True."""
-    login = await client.post(
+async def test_register_duplicate_email_returns_409(client: httpx.AsyncClient) -> None:
+    """Registering the same email twice must fail with 409 Conflict."""
+    first = await _register(client)
+    assert first.status_code == 201
+
+    dup = await _register(client, email="ALICE@example.com")
+    assert dup.status_code == 409
+
+
+async def test_login_valid_and_invalid_credentials(client: httpx.AsyncClient) -> None:
+    """Valid login sets HttpOnly cookie; wrong password returns 401 without setting cookie."""
+    reg = await _register(client)
+    assert reg.status_code == 201
+    await client.post("/api/v1/auth/logout")
+
+    bad = await client.post(
         "/api/v1/auth/login",
-        json={"email": PERSONAL_EMAIL, "password": PERSONAL_PASSWORD},
+        json={"email": USER_A_EMAIL, "password": "WrongPassword!999"},
     )
-    assert login.status_code == 200
+    assert bad.status_code == 401
+    assert "yir_session" not in bad.cookies
+
+    good = await client.post(
+        "/api/v1/auth/login",
+        json={"email": USER_A_EMAIL, "password": USER_A_PASSWORD},
+    )
+    assert good.status_code == 200
+    assert "httponly" in good.headers.get("set-cookie", "").lower()
+    assert good.json()["user"]["email"] == USER_A_EMAIL
+    assert len(good.json()["workspaces"]) == 1
 
     me = await client.get("/api/v1/auth/me")
     assert me.status_code == 200
-    data = me.json()
-    assert data["user"]["email"] == PERSONAL_EMAIL
-    assert data["demo_mode"] is True
-    assert len(data["workspaces"]) >= 1
-
-
-async def test_demo_guest_sandbox_restrictions_and_isolation(tmp_path: Path) -> None:
-    """Guest gets an isolated sandbox, cannot upload/create (403), and cannot mutate seeded data."""
-    app = create_app(_make_settings(tmp_path))
-    async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-        ) as guest_client:
-            guest_resp = await guest_client.post("/api/v1/auth/demo-guest", json={})
-            assert guest_resp.status_code == 200
-            guest_data = guest_resp.json()
-            assert guest_data["user"]["role"] == "guest"
-            assert len(guest_data["workspaces"]) == 1
-            guest_ws_id = guest_data["workspaces"][0]["id"]
-
-            # Guest cannot create a workspace
-            create_resp = await guest_client.post(
-                "/api/v1/workspaces",
-                json={"name": "Illegal Guest WS", "workspace_type": "personal", "year": 2026},
-            )
-            assert create_resp.status_code == 403
-
-            # Guest cannot upload files
-            upload_resp = await guest_client.post(
-                f"/api/v1/workspaces/{guest_ws_id}/files",
-                files={"file": ("note.csv", b"date,title\n2026-04-01,Test\n", "text/csv")},
-            )
-            assert upload_resp.status_code == 403
-
-            # Guest mutates privacy keywords in sandbox
-            patch_resp = await guest_client.patch(
-                f"/api/v1/workspaces/{guest_ws_id}/privacy",
-                json={"private_keywords": ["guestonlysecret"]},
-            )
-            assert patch_resp.status_code == 200
-            assert "guestonlysecret" in patch_resp.json()["workspace"]["private_keywords"]
-
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://test",
-        ) as personal_client:
-            login = await personal_client.post(
-                "/api/v1/auth/login",
-                json={"email": PERSONAL_EMAIL, "password": PERSONAL_PASSWORD},
-            )
-            assert login.status_code == 200
-            personal_ws = login.json()["workspaces"][0]
-            assert personal_ws["id"] != guest_ws_id
-            assert "guestonlysecret" not in personal_ws["private_keywords"]
+    assert me.json()["user"]["email"] == USER_A_EMAIL
 
 
 async def test_cross_workspace_isolation(tmp_path: Path) -> None:
-    """Team Lead must not read or modify Personal evaluator's workspace."""
+    """User B must not read or modify User A's workspace."""
     app = create_app(_make_settings(tmp_path))
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-        ) as personal_client:
-            p_login = await personal_client.post(
-                "/api/v1/auth/login",
-                json={"email": PERSONAL_EMAIL, "password": PERSONAL_PASSWORD},
-            )
-            assert p_login.status_code == 200
-            personal_ws_id = p_login.json()["workspaces"][0]["id"]
+        ) as client_a:
+            reg_a = await _register(client_a, USER_A_EMAIL, USER_A_PASSWORD, USER_A_NAME)
+            assert reg_a.status_code == 201
+            ws_a_id = reg_a.json()["workspaces"][0]["id"]
 
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-        ) as team_client:
-            t_login = await team_client.post(
-                "/api/v1/auth/login",
-                json={"email": TEAM_EMAIL, "password": TEAM_PASSWORD},
-            )
-            assert t_login.status_code == 200
-            assert all(ws["id"] != personal_ws_id for ws in t_login.json()["workspaces"])
+        ) as client_b:
+            reg_b = await _register(client_b, USER_B_EMAIL, USER_B_PASSWORD, USER_B_NAME)
+            assert reg_b.status_code == 201
+            assert all(ws["id"] != ws_a_id for ws in reg_b.json()["workspaces"])
 
-            read_resp = await team_client.get(f"/api/v1/workspaces/{personal_ws_id}/state")
+            read_resp = await client_b.get(f"/api/v1/workspaces/{ws_a_id}/state")
             assert read_resp.status_code in (403, 404)
 
-            cov_resp = await team_client.get(f"/api/v1/workspaces/{personal_ws_id}/coverage")
+            cov_resp = await client_b.get(f"/api/v1/workspaces/{ws_a_id}/coverage")
             assert cov_resp.status_code in (403, 404)
 
-            patch_resp = await team_client.patch(
-                f"/api/v1/workspaces/{personal_ws_id}/privacy",
+            patch_resp = await client_b.patch(
+                f"/api/v1/workspaces/{ws_a_id}/privacy",
                 json={"private_keywords": ["hijack"]},
             )
             assert patch_resp.status_code in (403, 404)
 
-            synth_resp = await team_client.post(
-                f"/api/v1/workspaces/{personal_ws_id}/synthesize",
+            synth_resp = await client_b.post(
+                f"/api/v1/workspaces/{ws_a_id}/synthesize",
                 json={"force": True},
             )
             assert synth_resp.status_code in (403, 404)
@@ -216,11 +183,8 @@ async def test_cross_workspace_isolation(tmp_path: Path) -> None:
 
 async def test_logout_revokes_session(client: httpx.AsyncClient) -> None:
     """Logout invalidates the server-side session so /auth/me subsequently returns 401."""
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"email": PERSONAL_EMAIL, "password": PERSONAL_PASSWORD},
-    )
-    assert login.status_code == 200
+    reg = await _register(client)
+    assert reg.status_code == 201
     old_token = client.cookies.get("yir_session")
     assert old_token
 
@@ -231,7 +195,37 @@ async def test_logout_revokes_session(client: httpx.AsyncClient) -> None:
     me_after = await client.get("/api/v1/auth/me")
     assert me_after.status_code == 401
 
-    # Replaying the revoked session token directly must also fail with 401
     client.cookies.set("yir_session", old_token)
     replay = await client.get("/api/v1/auth/me")
     assert replay.status_code == 401
+
+
+async def test_startup_test_evaluator_account_logs_in_with_empty_workspace(
+    client: httpx.AsyncClient,
+) -> None:
+    """Single startup test account logs in (200) and starts with zero files/events/insights."""
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": TEST_EVALUATOR_EMAIL, "password": TEST_EVALUATOR_PASSWORD},
+    )
+    assert login.status_code == 200, login.text
+    payload = login.json()
+    assert payload["user"]["email"] == TEST_EVALUATOR_EMAIL
+    assert payload["user"]["display_name"] == "Evaluator"
+    assert payload["user"]["role"] == "member"
+    assert payload["user"]["is_demo_account"] is False
+    assert len(payload["workspaces"]) == 1
+
+    ws = payload["workspaces"][0]
+    assert ws["name"] == "My 2026 Review"
+    assert ws["workspace_type"] == "personal"
+    assert ws["year"] == 2026
+    assert ws["is_demo"] is False
+    assert ws["event_count"] == 0
+
+    state = await client.get(f"/api/v1/workspaces/{ws['id']}/state")
+    assert state.status_code == 200
+    body = state.json()
+    assert body["files"] == []
+    assert body["events"] == []
+    assert body["insights"] == []

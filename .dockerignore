@@ -1,0 +1,44 @@
+# Git metadata
+.git/
+
+# Environment files and secrets (keep non-secret example)
+.env
+.env.*
+!backend/.env.example
+.neon
+.neon/
+
+# Local databases, backups, and credentials
+*.db*
+*.bak
+*.bac
+*.key
+*.pem
+*.crt
+
+# Python virtual environment, data, tests, and caches
+backend/.venv/
+backend/data/
+backend/tests/
+data/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node dependencies and build artifacts (rebuilt in Docker stage 1)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Editor and agent workspace directories
+.vscode/
+.gemini/
+.claude/
+.agents/
+.impeccable/
+
+# Local PRD / review planning docs
+year_in_review_analyst_prd_implementation_plan.md
+CODEBASE_REVIEW_AND_IMPROVEMENT_PLAN.md

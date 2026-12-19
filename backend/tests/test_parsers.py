@@ -4,7 +4,6 @@ import pytest
 
 from app.analytics.profiler import build_coverage_report
 from app.analytics.retriever import extract_temporal_targets, retrieve_relevant_events
-from app.demo_data import load_demo_files
 from app.models.timeline import ParsedEvent, TimelineEvent
 from app.parsers.base import detect_private_marker, parse_file_bytes, sanitize_csv_cell
 
@@ -213,60 +212,168 @@ class TestJSONParser:
             parse_file_bytes("shape.json", b'{"foo": []}')
 
 
-class TestDemoDatasetsAndAnalytics:
-    def test_personal_2026_demo_structure_and_profiler(self) -> None:
-        all_parsed: list[ParsedEvent] = []
-        for filename, source_type, raw in load_demo_files("personal_2026"):
-            parsed = parse_file_bytes(filename, raw, source_type_override=source_type)
-            assert len(parsed) > 0, f"{filename} produced 0 events"
-            all_parsed.extend(parsed)
+class TestAnalyticsAndRetriever:
+    def test_profiler_coverage_rollups_and_sparse_month(self) -> None:
+        parsed = [
+            ParsedEvent(
+                event_date="2026-03-04",
+                event_month="2026-03",
+                source_type="expense",
+                title="Late takeout",
+                content="Ordered dinner after sprint sync",
+                metrics={"amount": 64.5},
+                tags=["takeout", "food"],
+            ),
+            ParsedEvent(
+                event_date="2026-03-05",
+                event_month="2026-03",
+                source_type="calendar",
+                title="Weekly planning",
+                content="Long recurring sync",
+                metrics={"duration_mins": 120, "hours": 2.0},
+                tags=["meetings"],
+            ),
+            ParsedEvent(
+                event_date="2026-03-08",
+                event_month="2026-03",
+                source_type="journal",
+                title="Private check-in",
+                content="Personal reflection",
+                metrics={},
+                tags=["health"],
+                is_private=True,
+            ),
+            ParsedEvent(
+                event_date="2026-08-11",
+                event_month="2026-08",
+                source_type="journal",
+                title="Brief note",
+                content="Single entry in August",
+                metrics={},
+                tags=["travel"],
+            ),
+            ParsedEvent(
+                event_date="2026-10-12",
+                event_month="2026-10",
+                source_type="expense",
+                title="October takeout spike",
+                content="Late-night delivery",
+                metrics={"amount": 180.0},
+                tags=["takeout"],
+            ),
+        ]
+        events = _to_timeline_events(parsed, workspace_id="ws-analytics")
 
-        events = _to_timeline_events(all_parsed, workspace_id="personal_2026")
-        august_events = [ev for ev in events if ev.event_month == "2026-08"]
-        assert len(august_events) == 1
-
-        private_events = [ev for ev in events if ev.is_private]
-        assert 6 <= len(private_events) <= 12
-
-        report = build_coverage_report("personal_2026", 2026, events)
+        report = build_coverage_report("ws-analytics", 2026, events)
         assert len(report.months) == 12
         assert "2026-08" in report.low_coverage_months
         assert report.rollups.total_events == len(events)
-        assert report.rollups.private_events == len(private_events)
-        assert report.rollups.total_spend > 0
-        assert report.rollups.peak_spend_month in {"2026-03", "2026-10"}
-        assert report.rollups.total_meeting_hours > 0
+        assert report.rollups.private_events == 1
+        assert report.rollups.total_spend == pytest.approx(244.5)
+        assert report.rollups.peak_spend_month == "2026-10"
+        assert report.rollups.total_meeting_hours == pytest.approx(2.0)
         assert report.rollups.peak_meeting_week is not None
         assert report.rollups.peak_meeting_week.startswith("2026-W")
         assert any("August 2026" in w for w in report.thin_data_warnings)
 
-    def test_team_2026_demo_structure_and_q3_retro_gap(self) -> None:
-        all_parsed: list[ParsedEvent] = []
-        for filename, source_type, raw in load_demo_files("team_2026"):
-            parsed = parse_file_bytes(filename, raw, source_type_override=source_type)
-            assert len(parsed) > 0
-            all_parsed.extend(parsed)
-
-        events = _to_timeline_events(all_parsed, workspace_id="team_2026")
-        q3_retros = [
-            ev
-            for ev in events
-            if ev.source_type == "retro" and ev.event_month in {"2026-07", "2026-08", "2026-09"}
+    def test_profiler_flags_missing_active_categories(self) -> None:
+        parsed = [
+            ParsedEvent(
+                event_date="2026-02-01",
+                event_month="2026-02",
+                source_type="retro",
+                title="Sprint 3 retro",
+                content="Scope grew mid-sprint",
+                tags=["retro"],
+            ),
+            ParsedEvent(
+                event_date="2026-02-15",
+                event_month="2026-02",
+                source_type="retro",
+                title="Sprint 4 retro",
+                content="Stabilized release process",
+                tags=["retro"],
+            ),
+            ParsedEvent(
+                event_date="2026-07-10",
+                event_month="2026-07",
+                source_type="project_log",
+                title="Deploy hotfix",
+                content="Patched cache invalidation",
+                tags=["incident"],
+            ),
         ]
-        assert q3_retros == []
-        assert sum(1 for ev in events if ev.is_private) >= 4
+        events = _to_timeline_events(parsed, workspace_id="ws-team")
 
-        report = build_coverage_report("team_2026", 2026, events)
-        for q3_month in ("2026-07", "2026-08", "2026-09"):
-            month_cov = next(m for m in report.months if m.month == q3_month)
-            assert month_cov.low_coverage is True
-            assert "retro" in month_cov.missing_categories
+        report = build_coverage_report("ws-team", 2026, events)
+        july_cov = next(m for m in report.months if m.month == "2026-07")
+        assert july_cov.low_coverage is True
+        assert "retro" in july_cov.missing_categories
 
     def test_retriever_temporal_bm25_and_thin_evidence(self) -> None:
-        all_parsed: list[ParsedEvent] = []
-        for filename, source_type, raw in load_demo_files("personal_2026"):
-            all_parsed.extend(parse_file_bytes(filename, raw, source_type_override=source_type))
-        events = _to_timeline_events(all_parsed, workspace_id="personal_2026")
+        parsed = [
+            ParsedEvent(
+                event_date="2026-03-10",
+                event_month="2026-03",
+                source_type="expense",
+                title="March takeout",
+                content="Late-night takeout during deadline week",
+                metrics={"amount": 55.0},
+                tags=["takeout"],
+            ),
+            ParsedEvent(
+                event_date="2026-03-17",
+                event_month="2026-03",
+                source_type="calendar",
+                title="Design review",
+                content="Three-hour planning meeting",
+                metrics={"duration_mins": 180},
+                tags=["meetings"],
+            ),
+            ParsedEvent(
+                event_date="2026-03-20",
+                event_month="2026-03",
+                source_type="journal",
+                title="Sprint wrap",
+                content="Closed March sprint after late takeout",
+                tags=["takeout"],
+            ),
+            ParsedEvent(
+                event_date="2026-08-09",
+                event_month="2026-08",
+                source_type="journal",
+                title="Quiet August",
+                content="Took time away from work",
+                tags=["rest"],
+            ),
+            ParsedEvent(
+                event_date="2026-10-14",
+                event_month="2026-10",
+                source_type="expense",
+                title="October takeout",
+                content="Late-night takeout spike after release",
+                metrics={"amount": 92.0},
+                tags=["takeout"],
+            ),
+            ParsedEvent(
+                event_date="2026-10-15",
+                event_month="2026-10",
+                source_type="journal",
+                title="Takeout reflection",
+                content="Noticed takeout habit returns with meetings",
+                tags=["takeout", "meetings"],
+            ),
+            ParsedEvent(
+                event_date="2026-10-20",
+                event_month="2026-10",
+                source_type="calendar",
+                title="Post-release sync",
+                content="Reviewed October release schedule",
+                metrics={"duration_mins": 60},
+                tags=["meetings"],
+            ),
+        ]
+        events = _to_timeline_events(parsed, workspace_id="ws-retrieve")
 
         iso_dates, months, quarters = extract_temporal_targets(
             "What happened in August and Q1 on 2026-03-17?"
@@ -291,7 +398,7 @@ class TestDemoDatasetsAndAnalytics:
         assert takeout_thin is False
         assert any(
             ev.event_month in {"2026-03", "2026-10"} and "takeout" in ev.tags
-            for ev in takeout_results[:6]
+            for ev in takeout_results[:3]
         )
 
         empty_results, empty_thin = retrieve_relevant_events("anything", [], top_k=5)

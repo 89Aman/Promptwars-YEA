@@ -1,4 +1,4 @@
-"""End-to-end 5-stage pipeline workflow test with deterministic mock Gemini 3.5."""
+"""End-to-end 5-stage pipeline workflow test using a test-only AI stub."""
 
 from __future__ import annotations
 
@@ -15,15 +15,11 @@ from app.config import Settings
 from app.main import create_app
 from tests.fake_ai import TestOnlyAIClient
 
-PERSONAL_EMAIL = "evaluator.personal@noventra.local"
-PERSONAL_PASSWORD = "DemoReview!2026"
-
 
 def _make_settings(tmp_path: Path) -> Settings:
     db_file = tmp_path / "test_e2e.db"
     return Settings(
         database_url=f"sqlite+aiosqlite:///{db_file.as_posix()}",
-        auth_demo_mode=True,
         cookie_secure=False,
         neon_auth_base_url="",
         neon_auth_jwks_url="",
@@ -50,7 +46,7 @@ def _parse_sse_frames(body: str) -> list[dict[str, Any]]:
 
 @pytest.fixture
 async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
-    """Yield an AsyncClient wired to a fresh app & seeded temp SQLite database."""
+    """Yield an AsyncClient wired to a fresh app & empty temp SQLite database."""
     settings = _make_settings(tmp_path)
     app = create_app(settings)
     async with (
@@ -65,54 +61,77 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
 
 
 async def test_full_five_stage_workflow(client: httpx.AsyncClient) -> None:
-    """Exercise ingest, coverage, synthesis cache, challenge, QA SSE, plan, privacy, and reset."""
-    # 1. Login -> get workspace state (personal_2026)
-    login_resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": PERSONAL_EMAIL, "password": PERSONAL_PASSWORD},
+    """Exercise register, upload, coverage, synthesis, challenge, QA SSE, plan, and privacy."""
+    # 1. Register user -> get empty starter workspace
+    reg_resp = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "e2e@example.com",
+            "password": "StrongPassword!123",
+            "display_name": "E2E User",
+        },
     )
-    assert login_resp.status_code == 200
-    workspaces = login_resp.json()["workspaces"]
-    assert len(workspaces) >= 1
+    assert reg_resp.status_code == 201, reg_resp.text
+    workspaces = reg_resp.json()["workspaces"]
+    assert len(workspaces) == 1
     workspace_id = workspaces[0]["id"]
 
     state_resp = await client.get(f"/api/v1/workspaces/{workspace_id}/state")
     assert state_resp.status_code == 200
     initial_state = state_resp.json()
-    initial_event_count = len(initial_state["events"])
-    assert initial_event_count > 0
+    assert initial_state["events"] == []
     assert "workspace" in initial_state
     assert "coverage" in initial_state
     assert "insights" in initial_state
 
-    # 2. Upload a small CSV with a formula-injection cell (=SUM(A1)) in April (keep August sparse)
+    # 2. Upload CSV (with formula injection) and Markdown (including a sparse August entry)
     csv_bytes = (
         "date,title,amount,category,notes\n"
+        "2026-03-10,March Delivery Order,74.50,takeout,Worked late after meetings\n"
+        "2026-03-14,Sprint Week Dinner,62.00,takeout,Long sprint week\n"
         "2026-04-15,=SUM(A1),42.50,coffee,Morning café receipt\n"
-        "2026-04-16,Team Lunch,68.00,food,Quick lunch near office\n"
+        "2026-10-12,October Takeout,95.00,takeout,Release crunch dinner\n"
     ).encode()
-    upload_resp = await client.post(
+    csv_upload = await client.post(
         f"/api/v1/workspaces/{workspace_id}/files",
-        files={"file": ("extra_expenses.csv", csv_bytes, "text/csv")},
+        files={"file": ("expenses.csv", csv_bytes, "text/csv")},
         data={"source_type": "expense"},
     )
-    assert upload_resp.status_code in (200, 201), upload_resp.text
-    upload_data = upload_resp.json()
-    uploaded_events = upload_data["events"]
-    assert len(uploaded_events) == 2
-    formula_event = next(e for e in uploaded_events if "SUM(A1)" in e["title"])
+    assert csv_upload.status_code in (200, 201), csv_upload.text
+    csv_events = csv_upload.json()["events"]
+    assert len(csv_events) == 4
+    formula_event = next(e for e in csv_events if "SUM(A1)" in e["title"])
     assert formula_event["title"].startswith("'="), (
         f"Expected CSV formula neutralization, got: {formula_event['title']!r}"
     )
 
-    # Verify oversized file (> 5 MB) is rejected with 413 or 400
+    md_bytes = (
+        b"## 2026-03-12 - Heavy meeting week\n"
+        b"Back-to-back syncs left little time for deep work. #meetings #drain\n\n"
+        b"## 2026-06-15 - Reset project commitments\n"
+        b"Dropped an unsustainable side project and energy rebounded. #focus\n\n"
+        b"## 2026-08-05 - Quiet August\n"
+        b"Single sparse entry during summer break. #rest\n\n"
+        b"## 2026-10-13 - Release week reflection\n"
+        b"Late meetings correlated with takeout spend again. #meetings #takeout\n"
+    )
+    md_upload = await client.post(
+        f"/api/v1/workspaces/{workspace_id}/files",
+        files={"file": ("journal.md", md_bytes, "text/markdown")},
+        data={"source_type": "journal"},
+    )
+    assert md_upload.status_code in (200, 201), md_upload.text
+    md_events = md_upload.json()["events"]
+    assert len(md_events) == 4
+
+    # Verify oversized file (> 5 MB) is rejected with 413
     oversized_bytes = b"date,title\n" + (b"2026-04-01,oversized-row-data\n" * 200_000)
     assert len(oversized_bytes) > 5 * 1024 * 1024
     oversized_resp = await client.post(
         f"/api/v1/workspaces/{workspace_id}/files",
         files={"file": ("too_big.csv", oversized_bytes, "text/csv")},
     )
-    assert oversized_resp.status_code in (400, 413)
+    assert oversized_resp.status_code == 413
 
     # 3. GET /coverage -> 12 months returned and 2026-08 flagged low_coverage
     cov_resp = await client.get(f"/api/v1/workspaces/{workspace_id}/coverage")
@@ -147,7 +166,7 @@ async def test_full_five_stage_workflow(client: httpx.AsyncClient) -> None:
         f"/api/v1/workspaces/{workspace_id}/insights/{target_insight['id']}/challenge",
         json={
             "action": "reshape",
-            "user_feedback": "August looks empty because I was on sabbatical, not burned out.",
+            "user_feedback": "August looks empty because I was on break, not burned out.",
         },
     )
     assert challenge_resp.status_code == 200, challenge_resp.text
@@ -157,9 +176,7 @@ async def test_full_five_stage_workflow(client: httpx.AsyncClient) -> None:
     assert challenge_resp.json()["override"]["action"] == "reshape"
 
     # 6. POST /qa/stream -> parse SSE data frames; verify retrieval, token, done, valid citations
-    valid_short_ids = {ev["short_id"] for ev in initial_state["events"]} | {
-        ev["short_id"] for ev in uploaded_events
-    }
+    valid_short_ids = {ev["short_id"] for ev in csv_events} | {ev["short_id"] for ev in md_events}
     qa_resp = await client.post(
         f"/api/v1/workspaces/{workspace_id}/qa/stream",
         json={"question": "What happened in March and October with meetings and takeout spend?"},
@@ -205,7 +222,7 @@ async def test_full_five_stage_workflow(client: httpx.AsyncClient) -> None:
 
     # 8. PATCH /privacy -> add restricted keyword & mark event private; generate public_post story
     restricted_kw = "confidentialword2026"
-    event_to_hide = uploaded_events[0]["id"]
+    event_to_hide = csv_events[0]["id"]
     privacy_resp = await client.patch(
         f"/api/v1/workspaces/{workspace_id}/privacy",
         json={
@@ -227,9 +244,45 @@ async def test_full_five_stage_workflow(client: httpx.AsyncClient) -> None:
     assert audit["summary_banner"]
     assert restricted_kw not in story["markdown_body"].lower()
 
-    # 9. POST /workspaces/demo/personal_2026/reset -> verify workspace restored cleanly
-    reset_resp = await client.post("/api/v1/workspaces/demo/personal_2026/reset")
-    assert reset_resp.status_code == 200, reset_resp.text
-    reset_data = reset_resp.json()
-    assert len(reset_data["events"]) == initial_event_count
-    assert restricted_kw not in reset_data["workspace"]["private_keywords"]
+
+async def test_batch_upload_supports_partial_success_and_deduplication(
+    client: httpx.AsyncClient,
+) -> None:
+    """Batch ingestion keeps valid files when another item fails and deduplicates retries."""
+    register = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "batch@example.com",
+            "password": "StrongPassword!123",
+            "display_name": "Batch User",
+        },
+    )
+    assert register.status_code == 201, register.text
+    workspace_id = register.json()["workspaces"][0]["id"]
+
+    csv_data = b"date,title,amount\n2026-03-10,Notebook,12.50\n"
+    response = await client.post(
+        f"/api/v1/workspaces/{workspace_id}/files/batch",
+        files=[
+            ("files", ("expenses.csv", csv_data, "text/csv")),
+            ("files", ("unsupported.exe", b"nope", "application/octet-stream")),
+            ("files", ("expenses-copy.csv", csv_data, "text/csv")),
+        ],
+    )
+
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    assert [result["status"] for result in payload["results"]] == [
+        "ok",
+        "error",
+        "duplicate",
+    ]
+    assert len(payload["files"]) == 1
+    assert len(payload["events"]) == 1
+    assert payload["results"][1]["error"]
+    assert payload["timings_ms"]["total_ms"] >= 0
+
+    state = await client.get(f"/api/v1/workspaces/{workspace_id}/state")
+    assert state.status_code == 200
+    assert len(state.json()["files"]) == 1
+    assert len(state.json()["events"]) == 1
